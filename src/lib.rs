@@ -1,8 +1,10 @@
 //! Extreme Reactors for Horizon — slice 1, the basic passive reactor.
 //!
-//! The Controller is the machine: fuel, waste, heat and the energy buffer live in its saved
-//! compound. The Solid Access Port is the inventory fuel goes in through, and the Active Forge
-//! Energy Power Tap is where FE leaves through a `Capabilities.Energy.BLOCK` buffer.
+//! The master Controller (the lowest coordinate of the machine's shell) is the machine: fuel,
+//! waste, heat and the energy buffer live in its saved compound, and only it ticks — a shell
+//! of several controllers simulates once. The Solid Access Port is the inventory fuel goes in
+//! through, and the Active Forge Energy Power Tap is where FE leaves through a
+//! `Capabilities.Energy.BLOCK` buffer.
 //!
 //! A block entity is out of the world during its own tick, so the tap queues its position in
 //! [`TAP_QUEUE`] and moves its FE to its neighbours at `level_tick_post`.
@@ -689,8 +691,14 @@ impl Hooks for Mod {
         };
         let message = match block.as_str() {
             CONTROLLER => match read_scan(host, level, pos) {
-                Ok(_) => {
-                    let Some(entity) = host.block_entity(level, pos) else {
+                Ok(formed) => {
+                    // Every controller of a machine is the same control surface:
+                    // the state lives in the master, so a click on a second
+                    // controller switches the one machine (as the energizer does).
+                    let Some(master) = formed.shape.master_controller() else {
+                        return Flow::Continue;
+                    };
+                    let Some(entity) = host.block_entity(level, master) else {
                         return Flow::Continue;
                     };
                     let mut reactor = reactor_state(&entity.data(host).unwrap_or_default());
@@ -882,6 +890,12 @@ impl BlockEntityPart for ControllerPart {
         let Ok(formed) = cached_scan(host, level, pos) else {
             return;
         };
+        if !formed.shape.owns_tick(pos) {
+            // Another controller of the same machine owns the tick: upstream
+            // simulates the assembled reactor once (on its master), so this
+            // controller runs no second simulation in its own compound.
+            return;
+        }
         let mut reactor = reactor_state(&event.entity.nbt);
         let capacity = formed.design.energy_capacity();
         if reactor.energy > f64::from(capacity) {
@@ -1244,8 +1258,13 @@ struct ReactorInput {
 }
 
 impl ReactorInput {
-    fn state(&self, host: &mut dyn ServerHost) -> Option<(BlockEntityRef, Compound)> {
-        let entity = host.block_entity(self.at.level, self.at.pos)?;
+    /// The machine this controller belongs to *now*: its master controller's
+    /// saved compound, which is where the one reactor state lives. A second
+    /// controller's own compound is not a second buffer.
+    fn machine_state(&self, host: &mut dyn ServerHost) -> Option<(BlockEntityRef, Compound)> {
+        let formed = read_scan(host, self.at.level, self.at.pos).ok()?;
+        let master = formed.shape.master_controller()?;
+        let entity = host.block_entity(self.at.level, master)?;
         let data = entity.data(host)?;
         Some((entity, data))
     }
@@ -1253,7 +1272,7 @@ impl ReactorInput {
 
 impl EnergyHandler for ReactorInput {
     fn amount(&self, host: &mut dyn ServerHost) -> u32 {
-        let Some((_, data)) = self.state(host) else {
+        let Some((_, data)) = self.machine_state(host) else {
             return 0;
         };
         u32::try_from(reactor_state(&data).energy.max(0.0).round() as u64).unwrap_or(u32::MAX)
@@ -1270,16 +1289,16 @@ impl EnergyHandler for ReactorInput {
         if amount == 0 {
             return 0;
         }
-        let Some((entity, data)) = self.state(host) else {
+        let Ok(formed) = read_scan(host, self.at.level, self.at.pos) else {
+            return 0;
+        };
+        let Some((entity, data)) = self.machine_state(host) else {
             return 0;
         };
         let mut reactor = reactor_state(&data);
         if !reactor.active {
             return 0;
         }
-        let Ok(formed) = read_scan(host, self.at.level, self.at.pos) else {
-            return 0;
-        };
         let room = f64::from(formed.design.energy_capacity()) - reactor.energy;
         let taken = f64::from(amount).min(room).max(0.0);
         if taken < 1.0 {
@@ -1367,29 +1386,10 @@ fn scan(
     )
     .map_err(|error| error.to_string())?;
     let (min, max) = (shape.min, shape.max);
-    let controllers = controllers_in(host, level, min, max);
+    // Every controller of the box: one scan answers the whole machine, so the
+    // master's tick is a cache hit from any of them (and only the master's runs).
+    let controllers = shape.controllers.clone();
     Ok((Formed { design, shape }, min, max, controllers))
-}
-
-/// Every controller of a formed reactor. The scan's box is at most 5³, so this walk is a
-/// handful of reads, and it is what lets one scan answer a machine's second controller.
-fn controllers_in(
-    host: &dyn ServerHost,
-    level: LevelRef,
-    min: [i32; 3],
-    max: [i32; 3],
-) -> Vec<[i32; 3]> {
-    let mut controllers = Vec::new();
-    for x in min[0]..=max[0] {
-        for y in min[1]..=max[1] {
-            for z in min[2]..=max[2] {
-                if part_at(host, level, [x, y, z]) == Some(Part::Controller) {
-                    controllers.push([x, y, z]);
-                }
-            }
-        }
-    }
-    controllers
 }
 
 /// The part a block id is, if it is one of the reactor's.
@@ -1633,26 +1633,37 @@ fn status_text(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
         CONTROLLER => {
             let reactor = reactor_state(&data);
             match read_scan(host, level, pos) {
-                Ok(formed) => format!(
-                    "Reactor at {},{},{}: formed {}x{}x{}, {} fuel rods, {} control rods, {}/{} FE, fuel {}, waste {}, heat {:.1}, fuel heat {:.1}, active {}, t={}, scans={}",
-                    pos[0],
-                    pos[1],
-                    pos[2],
-                    formed.shape.max[0] - formed.shape.min[0] + 1,
-                    formed.shape.max[1] - formed.shape.min[1] + 1,
-                    formed.shape.max[2] - formed.shape.min[2] + 1,
-                    formed.design.fuel_rods,
-                    formed.design.control_rods,
-                    reactor.energy as i32,
-                    formed.design.energy_capacity(),
-                    reactor.fuel,
-                    reactor.waste,
-                    reactor.reactor_heat,
-                    reactor.fuel_heat,
-                    reactor.active,
-                    time,
-                    scans
-                ),
+                Ok(formed) => {
+                    // The machine's state lives in its master controller: a
+                    // second controller reports the same on/off, fuel and buffer.
+                    let master_data = formed
+                        .shape
+                        .master_controller()
+                        .and_then(|master| host.block_entity(level, master))
+                        .and_then(|entity| entity.data(host))
+                        .unwrap_or_else(|| data.clone());
+                    let reactor = reactor_state(&master_data);
+                    format!(
+                        "Reactor at {},{},{}: formed {}x{}x{}, {} fuel rods, {} control rods, {}/{} FE, fuel {}, waste {}, heat {:.1}, fuel heat {:.1}, active {}, t={}, scans={}",
+                        pos[0],
+                        pos[1],
+                        pos[2],
+                        formed.shape.max[0] - formed.shape.min[0] + 1,
+                        formed.shape.max[1] - formed.shape.min[1] + 1,
+                        formed.shape.max[2] - formed.shape.min[2] + 1,
+                        formed.design.fuel_rods,
+                        formed.design.control_rods,
+                        reactor.energy as i32,
+                        formed.design.energy_capacity(),
+                        reactor.fuel,
+                        reactor.waste,
+                        reactor.reactor_heat,
+                        reactor.fuel_heat,
+                        reactor.active,
+                        time,
+                        scans
+                    )
+                }
                 Err(reason) => format!(
                     "Reactor at {},{},{}: not formed ({reason}), fuel {}, active {}, t={}, scans={}",
                     pos[0], pos[1], pos[2], reactor.fuel, reactor.active, time, scans

@@ -37,6 +37,12 @@
 #     invalidates five machines runs at most the budgeted four fresh scans (the
 #     status readout's `scans=`); a status read outside a tick is still one free
 #     scan; every machine forms again when its casing is replaced.
+#  J  one master per reactor (0.2.7): a 3x3x3 with two controllers simulates
+#     once — the steady rate (reactor + tap + the energizer sink that drains
+#     the tap) stays ~126.8 FE/t and the fuel burn ~0.028 mB/t, read from both
+#     controllers. The delivered 0.2.6 package fails the same assertion at
+#     ~253.6 FE/t, and SELFTEST=master-per-reactor flips the window to the
+#     doubled rate so the assertion fails on this package too.
 #
 # SELFTEST=1 flips the reactor's trajectory assertion; NEGATIVE=1 flips the
 # energizer's capacity assertion; PEAK_NEGATIVE=1 expects one fresh scan past the
@@ -46,7 +52,7 @@ export LC_ALL=C
 
 CLONE=${CLONE:-$(cd "$(dirname "$0")/../../.." && pwd)}
 PORT=$CLONE/ports/bigreactors
-PIN_BIN=$CLONE/ports/_shared/bin/horizon-1d63e0a5
+PIN_BIN=$CLONE/ports/_shared/bin/horizon-11cd443
 CTL=${CTL:-$PIN_BIN/horizon-ctl}
 GAME=${GAME:-}
 RES=${RES:-${HORIZON_RES:-/home/adlf/Desktop/horizon/.local/horizon-client/26.3}}
@@ -127,7 +133,7 @@ rm -f "$SOCK"
 
 ctl() { "$CTL" --socket "$SOCK" "$@"; }
 say() { ctl chat "/$1" >/dev/null; }
-fail() { echo "FAIL: $*" >&2; ctl logs --lines 80 >&2 || true; exit 1; }
+fail() { ctl logs --lines 80 >&2 || true; echo "FAIL: $*" >&2; exit 1; }
 
 cleanup() {
     status=$?
@@ -318,7 +324,7 @@ arena
 # is how the red proof against the delivered 0.2.4 package was taken, and how a single
 # phase is re-run while fixing it. A normal leg runs every phase.
 want() {
-    case " ${PHASES:-G H I} " in
+    case " ${PHASES:-G H I J} " in
         *" $1 "*) return 0 ;;
         *) return 1 ;;
     esac
@@ -1155,4 +1161,133 @@ echo "  visits a tick while off: $line"
 echo "  two controllers on one machine: two port visits a tick when on, none when off"
 fi
 
-echo "PASS: every carried block and item is give-able and place-able, an unknown id is refused, all nine shaped recipes craft with their declared id and count and consume their ingredients (two wrong-ingredient controls stay empty), the four graphite cooking recipes produce graphite, every block drops itself, the 3x3x3 reactor forms and holds the upstream 126.8 FE/t and 0.028 mB/t with a working tap and a receive face, and a 3x3x3 energizer forms at 683212743470724 FE, refuses FE while off, charges from the reactor's tap when on, pushes its FE into the reactor through its output port, scales to 27x at 5x5x5, stops pushing when switched off, and keeps its readout across an unrelated break while a broken shell is re-proven, one energizer serves two adjacent reactors, and a tick that invalidates five machines runs only the budgeted four fresh scans while a status read outside a tick still scans, a tank with room for one ingot keeps the other three of a stack in the port, a machine rebuilt smaller leaves its detached old port inert while the new one still passes FE, and a two-controller machine serves each port once a tick and none while off"
+# ---------------------------------------------------------------------------
+# J. One master per reactor (0.2.7): two controllers, one simulation
+# ---------------------------------------------------------------------------
+if want J; then
+echo "== J: a reactor with two controllers simulates once (energizer sink accounts the FE) =="
+JX0=128
+JZ0=18
+J_CONTROLLER_A="$JX0 $((Y0 + 1)) $JZ0"
+J_CONTROLLER_B="$((JX0 + 2)) $((Y0 + 1)) $((JZ0 + 2))"
+J_PORT="$((JX0 + 2)) $((Y0 + 1)) $((JZ0 + 1))"
+J_TAP="$((JX0 + 1)) $((Y0 + 1)) $JZ0"
+J_E_X0=$JX0
+J_E_Z0=$((JZ0 - 3))
+J_E_CONTROLLER="$J_E_X0 $((Y0 + 1)) $((J_E_Z0 + 1))"
+J_E_PORT="$((J_E_X0 + 1)) $((Y0 + 1)) $((J_E_Z0 + 2))"
+# The sink energizer first: its input port stands against the reactor tap, on
+# the shared face's middle, so every FE the tap pushes leaves the tap buffer
+# for the energizer and the accounting below can never saturate at 50,000.
+build_energizer3 "$J_E_X0" "$Y0" "$J_E_Z0"
+place $J_E_CONTROLLER bigreactors:energizercontroller
+place $J_E_PORT bigreactors:energizerpowerportfe
+ctl wait 6
+click_from "$((J_E_X0 - 1)).5" 101 "$((J_E_Z0 + 1)).5" $J_E_CONTROLLER west
+line=$(status $J_E_CONTROLLER)
+echo "  sink energizer: $line"
+[ "$(active_of "$line")" = true ] || fail "the phase-J sink energizer did not switch on: $line"
+for y in "$Y0" $((Y0 + 1)) $((Y0 + 2)); do
+    fill_box "$JX0" "$y" "$JZ0" "$((JX0 + 2))" "$y" "$((JZ0 + 2))" bigreactors:basic_reactorcasing
+done
+place "$((JX0 + 1))" $((Y0 + 1)) "$((JZ0 + 1))" bigreactors:basic_reactorfuelrod
+place "$((JX0 + 1))" $((Y0 + 2)) "$((JZ0 + 1))" bigreactors:basic_reactorcontrolrod
+place $J_PORT bigreactors:basic_reactorsolidaccessport
+place $J_TAP bigreactors:basic_reactorpowertapfe_active
+place $J_CONTROLLER_A bigreactors:basic_reactorcontroller
+place $J_CONTROLLER_B bigreactors:basic_reactorcontroller
+ctl wait 8
+line=$(status $J_CONTROLLER_A)
+echo "  controller A: $line"
+case "$line" in
+    *"formed 3x3x3, 1 fuel rods, 1 control rods"*) ;;
+    *) fail "the phase-J reactor did not form at controller A: $line" ;;
+esac
+line_b=$(status $J_CONTROLLER_B)
+echo "  controller B: $line_b"
+case "$line_b" in
+    *"formed 3x3x3, 1 fuel rods, 1 control rods"*) ;;
+    *) fail "the phase-J reactor did not form at controller B: $line_b" ;;
+esac
+ctl container $J_PORT bigreactors:yellorium_ingot 4 >/dev/null
+ctl wait 8
+# Click B first, then A: on a one-master machine both clicks address the same
+# switch (on, then off again, so top A back on below); on a per-controller
+# machine each click switches only its own controller on.
+click_from "$((JX0 + 3)).5" 101 "$((JZ0 + 2)).5" $J_CONTROLLER_B east
+ctl wait 6
+a_active=$(active_of "$(status $J_CONTROLLER_A)")
+b_active=$(active_of "$(status $J_CONTROLLER_B)")
+echo "  after clicking B: A active=$a_active, B active=$b_active"
+click_from "$((JX0 - 1)).5" 101 "$JZ0.5" $J_CONTROLLER_A west
+ctl wait 6
+a_active=$(active_of "$(status $J_CONTROLLER_A)")
+b_active=$(active_of "$(status $J_CONTROLLER_B)")
+echo "  after clicking A: A active=$a_active, B active=$b_active"
+tries=0
+while [ "$a_active" != true ] || [ "$b_active" != true ]; do
+    tries=$((tries + 1))
+    [ "$tries" -le 3 ] || fail "could not switch the phase-J reactor on from both controllers (A=$a_active B=$b_active)"
+    click_from "$((JX0 - 1)).5" 101 "$JZ0.5" $J_CONTROLLER_A west
+    ctl wait 6
+    a_active=$(active_of "$(status $J_CONTROLLER_A)")
+    b_active=$(active_of "$(status $J_CONTROLLER_B)")
+    echo "  after topping up via A: A active=$a_active, B active=$b_active"
+done
+# A second four ingots: the one-master tank is already full, so they stay in
+# the port; a second controller's own tank would take them and simulate too.
+ctl container $J_PORT bigreactors:yellorium_ingot 4 >/dev/null
+ctl wait 10
+line=$(status $J_CONTROLLER_A)
+echo "  controller A after the second feed: $line"
+# Near-full, not exactly 4000: the reactor has been on (and burning ~0.028 mB/t)
+# since the clicks above, so a few mB are already waste. What matters is that
+# the second feed found no room for a whole ingot in the one tank.
+awk -v fuel="$(fuel_of "$line")" 'BEGIN { exit !(fuel >= 3990 && fuel <= 4000) }' \
+    || fail "controller A does not read a near-full tank after the feeds: $line"
+ctl wait 300
+line=$(status $J_CONTROLLER_A)
+tap_line=$(status $J_TAP)
+sink_line=$(status $J_E_CONTROLLER)
+total0=$(( $(energy_of "$line" || echo 0) + $(energy_of "$tap_line" || echo 0) + $(energy_of "$sink_line" || echo 0) ))
+fuel_a0=$(fuel_of "$line")
+fuel_b0=$(fuel_of "$(status $J_CONTROLLER_B)")
+t0=$(field "$tap_line" "t=")
+echo "  t=$t0: accounted $total0 FE (reactor $(energy_of "$line") + tap $(energy_of "$tap_line") + sink $(energy_of "$sink_line")), fuel A $fuel_a0 B $fuel_b0 mB"
+[ "$(energy_of "$sink_line")" -gt 0 ] \
+    || fail "the sink energizer took no FE, so the accounting below is vacuous: $sink_line"
+ctl wait 100
+line=$(status $J_CONTROLLER_A)
+tap_line=$(status $J_TAP)
+sink_line=$(status $J_E_CONTROLLER)
+line_b=$(status $J_CONTROLLER_B)
+total1=$(( $(energy_of "$line" || echo 0) + $(energy_of "$tap_line" || echo 0) + $(energy_of "$sink_line" || echo 0) ))
+dt=$(( $(field "$tap_line" "t=") - t0 ))
+rate=$(awk -v a="$total0" -v b="$total1" -v d="$dt" 'BEGIN { printf "%.1f", (b - a) / d }')
+fuel_a1=$(fuel_of "$line")
+fuel_b1=$(fuel_of "$line_b")
+echo "  $dt ticks: accounted $total0 -> $total1 FE, $rate FE/t (one simulation 126.8, two ~253.6); fuel A $fuel_a0 -> $fuel_a1, B $fuel_b0 -> $fuel_b1 mB"
+echo "  controller B: $line_b"
+rate_lo=123
+rate_hi=130
+if [ "${SELFTEST:-}" = "master-per-reactor" ]; then
+    echo "  SELFTEST=master-per-reactor: expecting the doubled rate (this must fail)"
+    rate_lo=246
+    rate_hi=262
+fi
+awk -v rate="$rate" -v lo="$rate_lo" -v hi="$rate_hi" 'BEGIN { exit !(rate > lo && rate < hi) }' \
+    || fail "a two-controller reactor made $rate FE/t, not one simulation at ~126.8 FE/t: $line"
+used_a=$((fuel_a0 - fuel_a1))
+used_b=$((fuel_b0 - fuel_b1))
+awk -v used="$used_a" -v d="$dt" 'BEGIN { exit !(used >= d * 0.02 && used <= d * 0.04) }' \
+    || fail "controller A burned $used_a mB in $dt ticks, not ~0.028 mB/t: $line"
+awk -v used="$used_b" -v d="$dt" 'BEGIN { exit !(used >= d * 0.02 && used <= d * 0.04) }' \
+    || fail "controller B burned $used_b mB in $dt ticks, not ~0.028 mB/t: $line_b"
+[ "$(active_of "$line")" = true ] || fail "controller A does not read the machine on: $line"
+[ "$(active_of "$line_b")" = true ] || fail "controller B does not read the machine on: $line_b"
+awk -v a="$fuel_a1" -v b="$fuel_b1" 'BEGIN { d = a - b; if (d < 0) d = -d; exit !(d <= 2) }' \
+    || fail "controllers A and B read different tanks ($fuel_a1 vs $fuel_b1 mB): $line / $line_b"
+echo "  two controllers, one simulation: ~126.8 FE/t and ~0.028 mB/t read from both controllers"
+fi
+
+echo "PASS: every carried block and item is give-able and place-able, an unknown id is refused, all nine shaped recipes craft with their declared id and count and consume their ingredients (two wrong-ingredient controls stay empty), the four graphite cooking recipes produce graphite, every block drops itself, the 3x3x3 reactor forms and holds the upstream 126.8 FE/t and 0.028 mB/t with a working tap and a receive face, and a 3x3x3 energizer forms at 683212743470724 FE, refuses FE while off, charges from the reactor's tap when on, pushes its FE into the reactor through its output port, scales to 27x at 5x5x5, stops pushing when switched off, and keeps its readout across an unrelated break while a broken shell is re-proven, one energizer serves two adjacent reactors, and a tick that invalidates five machines runs only the budgeted four fresh scans while a status read outside a tick still scans, a tank with room for one ingot keeps the other three of a stack in the port, a machine rebuilt smaller leaves its detached old port inert while the new one still passes FE, a two-controller machine serves each port once a tick and none while off, and a two-controller reactor simulates once at ~126.8 FE/t and ~0.028 mB/t read from both controllers"

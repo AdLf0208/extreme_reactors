@@ -1033,3 +1033,161 @@ After the fix: **56 passed, 0 failed**. The tests:
 > reverted-policy counterfactual `EXIT:1`, `SELFTEST=1`, `NEGATIVE=1` and `PEAK_NEGATIVE=1` `EXIT:1`.
 
 Skills: superpowers/using-superpowers,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Recut to pin 11cd443 — 0.2.6 (2026-12-12)
+
+Re-cut from the retired pin `0a875da91dbb0fdcb7ba8c42c11341aa229af51a` (its SDK
+assets answer HTTP 404, so 0.2.5 cannot be rebuilt there) to Horizon
+`11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` + horizon-mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`. The dry-run repin diff moves only
+`version` (0.2.5 -> 0.2.6) and `[native] horizon`; `Cargo.toml` and the README
+version line are synced to 0.2.6 and the changelog gains the 0.2.6 entry.
+`src/runtime.rs` is byte-identical before and after (sha256
+`4af927944521bdd6c65e3751058093996b9191605f0409ba03a7687d07894461`, and the same
+sha inside the package), and the launcher compiled the unchanged glue against
+the 11cd443 SDK in 9 s — no additive-API glue fix was forced. Evidence:
+`ports/_shared/evidence/bigreactors/repin-11cd443/`.
+
+| Step | Result |
+|---|---|
+| unit `cargo test --offline` | **62 passed, 0 failed** (`sdk-test.log`, TEST_EXIT:0) |
+| clippy `-D warnings` + `cargo fmt --check` | exit 0, 0 warnings, clean (`sdk-clippy-fmt.log`) |
+| package build x2 | **87,794 B**, sha256 `4a63a88c9f193e80be2665b21d6f672bc252d3c0d27abfbde0b804c1f785e298`, 107 entries, `cmp` identical, no packed `Cargo.lock` (`sdk-build.log`) |
+| `cargo horizon-mod check` | `bigreactors 0.2.6 (native-mod, format native-1/11cd4438.../e59da909..., for 26.3)`, exit 0 (`sdk-check-fits.log`) |
+| `cargo horizon-mod fits --build 11cd4438...` | `11cd443 made for`, exit 0 (`sdk-check-fits.log`); `HORIZON_SDK_BASE=.../sdk/11cd443/channel` was scoped to the check/fits commands only |
+| dialect | 23 recipe/loot files in the 26.3 dialect, exit 0 (`sdk-dialect.log`) |
+| `verify-sdk-package.py bigreactors` | **1/1**, runtime byte-identical inside the package (`verify.log`) |
+| in game (launcher build `native-11cd443-ea19d957924a`, `--offscreen`) | **PASS + EXIT:0** (`e2e-default.log`): 11 ids give-able, 9 blocks place, unknown id refused; all 9 shaped recipes craft with ingredients consumed and both wrong-ingredient controls empty; 4 graphite cooking recipes produce graphite; 9+1 loot drops; reactor 123.79 FE/t over the 332-tick window and **127.7 FE/t** steady, heat 425.8 C, 3 mB in 116 ticks, tap settles at 50,000 FE; energizer capacity 683212743470724 FE, off refuses FE with the tap at 50,000, on charges 165,274 -> 173,743 FE, output port pushes 126,018 FE into the reactor (gain 148,508 FE), 5x5x5 capacity 18446744073709548 FE, off stops at 50,000 -> 50,000 FE; one tick with 5 invalidated machines runs `scans=4`; phase G keeps `yellorium_ingot x3` in the port; phase H old port `not formed` with the buffer at 0 while its tap offers 14,329 FE, new port charges 1,325 -> 26,037 FE; phase I `visits=2` on and `visits=0` off. No screenshot was taken (`--offscreen`, no visual claim); every assertion is a parsed `ctl` reply/status line. |
+| unmodded control | `GAME=$CONTROL_GAME` -> `FAIL: give bigreactors:basic_reactorcasing failed` + `EXIT:1` (`e2e-control.log`) |
+| counterfactuals | `SELFTEST=1` -> `FAIL: 999999 FE in 334 ticks ... heat 426.3` + `EXIT:1`; `NEGATIVE=1` -> `FAIL: the energizer capacity is 683212743470724, not 1` + `EXIT:1`; `PEAK_NEGATIVE=1` -> `FAIL: a tick with 5 invalidated machines ran 4 fresh scans, not the budgeted 5` + `EXIT:1` (`e2e-selftest.log`, `e2e-negative.log`, `e2e-peak-negative.log`). The first NEGATIVE attempt died in the loot phase (`the dead screen is open`) before its flipped assertion and the first PEAK_NEGATIVE attempt exited 3 with no harness output; both were re-run clean and the logs above are the re-runs. |
+
+Gaps stay open verbatim: the turbine, reprocessor and fluidizer multiblocks;
+fluids/steam and the reactor's active cooling mode; ores/worldgen and the metal
+chain; the reinforced variant; control-rod insertion; solid moderators; waste
+ejection; GUIs, the redstone/computer ports, charging ports and glass; the guide
+book; item reactants by tag; and one master per reactor (a reactor with several
+controllers still simulates once per controller).
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Master per reactor — 0.2.7 (2026-12-13)
+
+The last open row of the 0.2.5 coverage table: a reactor with several
+controllers used to simulate once per controller, each in its own saved
+compound. Now it runs the energizer's rule. Gate first
+(`ports/_shared/evidence/bigreactors/masterperreactor/gate-master-per-reactor.log`,
+PASS, re-verified by the respawn agent): in the jar's upstream source the
+assembled reactor is one `MultiblockReactor` object whose `updateServer`
+(`MultiblockReactor.java:982`) runs one `ReactorLogic.update()` (`:989`) on its
+single `_logic` field (`:1591`), however many controller blocks the shell
+holds, and the energizer is the same shape (`MultiBlockEnergizer.java:312,321`).
+No new pin surface was needed: `block_entity_tick` plus the formation cache
+already supply the position and the formed record, and the master is a pure
+function of the shape, exactly as the energizer does it.
+
+| Before (0.2.6) | Now (0.2.7) |
+|---|---|
+| `Shape` counted controllers; the scan re-walked the box (`controllers_in`) only to name cache keys | `Shape.controllers` lists them (runtime), and the scan answers from the shape |
+| every controller ticked its own compound: N controllers were N simulations sharing the taps | only the master (the lowest controller coordinate) ticks (`Shape::owns_tick`, checked in the controller tick); a non-master returns at once |
+| a click toggled the clicked controller's own compound | a click on any controller toggles the master's compound |
+| status and the receive face read the asking controller's compound | both resolve the master of the current formation and read its compound |
+
+Tests, written first and watched red (`sdk-test-red.log`: no `controllers`
+field, no `master_controller`/`owns_tick` on `Shape`): the new runtime test
+`a_two_controller_reactor_has_one_master_and_ticks_once` dispatches one tick
+per controller through `owns_tick` and lands on the one-simulation trajectory
+(126.796 FE/t ± 0.05, fuel 3,989 / waste 11 after 400 ticks). **63 tests** in
+all, clippy `-D warnings` clean, `cargo fmt --check` clean (one block the
+first attempt left mis-indented was re-indented).
+
+### In-game proof (phase J, `--offscreen`, the launcher build; no screenshot taken, no visual claim)
+
+```
+  after clicking B: A active=true, B active=true
+  after clicking A: A active=false, B active=false
+  after topping up via A: A active=true, B active=true
+  controller A after the second feed: ... fuel 3997, waste 3 ...
+  138 ticks: accounted 52838 -> 70074 FE, 124.9 FE/t (one simulation 126.8, two ~253.6);
+  fuel A 3989 -> 3985, B 3988 -> 3984 mB
+```
+
+- Clicking **B** alone switches **both** controllers on (and clicking A then
+  switches both off): every controller is the same control surface. The
+  second 4-ingot feed finds no room for a whole ingot in the one tank
+  (fuel 3,997 mB, the few mB already burnt during the clicks; the first
+  attempt's exact-`4000` assertion failed on that, preserved as
+  `attempt1-phaseJ-fuel-assert.log`, and the assertion now reads a
+  3,990–4,000 near-full range).
+- The FE accounting (reactor + tap + the energizer sink draining the tap, so
+  the tap buffer never saturates the measurement) reads **124.9 FE/t** over
+  138 ticks — one simulation, not two — and each controller reads the same
+  tank burning 4 mB in 138 ticks (~0.029 mB/t at integer mB resolution).
+- Counterfactuals, each `FAIL` + `EXIT:1`: `SELFTEST=master-per-reactor`
+  flips the window to 246–262 FE/t and the real 125.7 FE/t fails it
+  (`e2e-master-selftest.log`); the **delivered 0.2.6 package** (game built
+  from `bigreactors-0.2.6-delivered.hmod`, sha256 `4a63a88c…e298`) switches
+  only B on when B is clicked and accounts **253.5 FE/t**
+  (`e2e-026-counterfactual.log`); the unmodded control fails at the first
+  give (`e2e-control.log`).
+- Phases A–I are unchanged and green in the same default run (`PASS` +
+  `EXIT:0`, `masterperreactor/e2e-default.log`): reactor steady 126.6 FE/t,
+  energizer, budget, partial fuel, detached port, visits.
+
+### Coverage (this slice's families)
+
+| family | status |
+|---|---|
+| one master per reactor: one simulation however many controllers | tested — runtime test above and phase J (124.9 FE/t, ~0.029 mB/t from both controllers) |
+| any controller is the control surface | tested — phase J clicks (B on → both on, A → both off) |
+| one tank, one buffer: status and receive face read the master | tested — phase J (both controllers read the same fuel within 1 mB) |
+| delivered 0.2.6 counterfactual (two simulations) | tested — 253.5 FE/t, `FAIL` + `EXIT:1` |
+| every earlier family (reactor, energizer, content, recipes, loot, budget, partial fuel, membership) | tested — phases A–I in the same default run, `PASS` + `EXIT:0` |
+
+### Deviations added by this slice
+
+- **The master is the lowest controller coordinate.** Upstream has one
+  controller object for the assembled machine; which physical block ticks is
+  unobservable upstream, and a position rule is stable across reloads.
+- **The machine's state lives in the master's compound.** A save from 0.2.6
+  or earlier with energy/fuel in a non-master controller loses that copy
+  (the same ruling the energizer made in 0.2.5); the master's state is the
+  machine.
+- **A not-formed controller still reports its own compound** in the status
+  error branch: with no formation there is no master to read.
+- The `SELFTEST=1` / `NEGATIVE=1` / `PEAK_NEGATIVE=1` legs were not re-run
+  this slice; their code paths are unchanged (the default run's phases D/E/F
+  are green, and the 0.2.6 recut logs stand for the flips).
+
+### Ladder and package (0.2.7)
+
+| Step | Result |
+|---|---|
+| unit `cargo test --offline` | **63 passed, 0 failed** (`masterperreactor/sdk-test.log`, TEST_EXIT:0) |
+| clippy `-D warnings`, `cargo fmt --check` | exit 0, 0 warnings, clean (`sdk-clippy.log`, `sdk-fmt.log`) |
+| package build x2 | **88,775 B**, sha256 `fe5a15dae0a281617ac3b8ccde5b630372e12099b6994b09bffb287190408c0f`, 107 entries, `cmp` identical, no packed `Cargo.lock` (`sdk-build.log`) |
+| `cargo horizon-mod check` / `fits --build 11cd443…` | `bigreactors 0.2.7 (native-mod, format native-1/11cd4438…/e59da909…, for 26.3)`, `11cd443 made for`, exit 0 (`sdk-check-fits.log`) |
+| dialect | 23 recipe/loot files in the 26.3 dialect, exit 0 (`sdk-dialect.log`) |
+| `verify-sdk-package.py bigreactors` | **1/1**, runtime byte-identical inside the package (sha256 `be7840a5…ea0`) |
+| compiles | `BUILD_LOCAL` unset for test/clippy/fmt/build (forwarded to the remote runner); scoped `BUILD_LOCAL=1` only for the `check`/`fits` step, which reads the local SDK channel (`HORIZON_SDK_BASE=…/sdk/11cd443/channel`) |
+| in game (launcher build `native-11cd443-c12823beef30`, `--offscreen`) | **PASS + EXIT:0** (`masterperreactor/e2e-default.log`) |
+| counterfactuals | `SELFTEST=master-per-reactor` → 125.7 FE/t vs the flipped window, `FAIL` + `EXIT:1`; delivered 0.2.6 → **253.5 FE/t**, `FAIL` + `EXIT:1`; unmodded control → `FAIL: give … failed` + `EXIT:1` |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-review
+
+## Next slice
+
+**Control-rod insertion** (recorded gap: "Control-rod insertion — the
+signature feature of the mod; needs a GUI or a command surface, and the
+per-rod radiation model it feeds"; `FINDINGS.md` records upstream scaling a
+rod's radiation by `(100 − insertion)/100`). Fits the machines tier: the pure
+runtime already carries control rods in the shape and design, so insertion is
+a per-assembly factor in `Reactor::tick` plus a surface to set it (a
+`/bigreactors insertion <pos> <0-100>` command is this port's established
+substitute for a GUI button, as the on/off right-click and the status
+readout already are). In-game proof: on the book's 3x3x3 at 4,000 mB, set
+insertion 50 and assert the parsed `/bigreactors status` steady rate and fuel
+burn fall to the runtime-predicted half-insertion values (computed in the
+red-first unit test, not guessed), then set 100 and assert FE production
+stops while stored heat still radiates; insertion 0 must reproduce today's
+126.8 FE/t exactly, and the delivered 0.2.7 package (insertion fixed at 0)
+must FAIL the 50-percent assertion.

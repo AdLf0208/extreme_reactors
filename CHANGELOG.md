@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.7 — 2026-12-12
+
+One master per reactor. A reactor whose shell holds several controllers used to simulate once per controller, each in its own saved compound, so two controllers made about 253.6 FE/t and burnt fuel twice as fast from a second tank. Now the reactor runs the rule the energizer already runs: the lowest controller of the shell is the master, only it ticks, and every other controller is the same control surface (a click on any of them switches the one machine, and status and the receive face read the master's state). The two-controller 3x3x3 therefore stays at one simulation, about 126.8 FE/t and 0.028 mB/t, read from both controllers.
+
+## 0.2.6 — 2026-12-12
+
+Re-cut to Horizon pin 11cd4438 (mixins e59da909 unchanged) from the retired 0a875da pin, whose SDK assets answer 404. Version and pin only: runtime and glue unchanged, gaps stay open verbatim.
+
 ## 0.2.5 — 2026-11-21
 
 Council review findings on PR #1501 (one record, one visit, membership on access; plus the

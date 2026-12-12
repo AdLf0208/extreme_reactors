@@ -356,9 +356,35 @@ pub struct Shape {
     pub control_rods: u32,
     pub ports: Vec<[i32; 3]>,
     pub taps: Vec<[i32; 3]>,
+    /// Every controller of the shell. A reactor may have several (the shell is
+    /// made of them as readily as of casing); upstream still simulates the one
+    /// assembled machine once, on its master.
+    pub controllers: Vec<[i32; 3]>,
     /// Moderation cells between the rods and the outer faces, up to the
     /// irradiation reach, tightest rod first.
     pub air_steps: [u8; 4],
+}
+
+impl Shape {
+    /// The controller the machine's tick runs on: the lowest coordinate of the box.
+    ///
+    /// Upstream gives the assembled multiblock exactly one simulation
+    /// (`MultiblockReactor.updateServer` runs one `ReactorLogic.update` per
+    /// assembled machine), however many controller blocks its shell holds.
+    /// Choosing the master by position makes that choice stable across reloads
+    /// and makes one scan answer every controller of the machine — the rule
+    /// the energizer already runs ([`EnergizerShape::master_controller`]).
+    #[must_use]
+    pub fn master_controller(&self) -> Option<[i32; 3]> {
+        self.controllers.iter().copied().min()
+    }
+
+    /// Whether the controller at `pos` owns this machine's one tick: only the
+    /// master ticks, every other controller of the same machine runs nothing.
+    #[must_use]
+    pub fn owns_tick(&self, pos: [i32; 3]) -> bool {
+        self.master_controller() == Some(pos)
+    }
 }
 
 /// Why a shape is not a reactor. The text is what a player is told.
@@ -466,7 +492,7 @@ pub fn check_shape(
     let mut fuel_rods = Vec::new();
     let mut ports = Vec::new();
     let mut taps = Vec::new();
-    let mut controllers = 0u32;
+    let mut controllers = Vec::new();
     for x in min[0]..=max[0] {
         for y in min[1]..=max[1] {
             for z in min[2]..=max[2] {
@@ -492,13 +518,13 @@ pub fn check_shape(
                     Some(Part::ControlRod) => control_rods.push(pos),
                     Some(Part::AccessPort) => ports.push(pos),
                     Some(Part::PowerTap) => taps.push(pos),
-                    Some(Part::Controller) => controllers += 1,
+                    Some(Part::Controller) => controllers.push(pos),
                     _ => {}
                 }
             }
         }
     }
-    if controllers == 0 {
+    if controllers.is_empty() {
         return Err(ShapeError::NoController);
     }
     if control_rods.is_empty() {
@@ -560,6 +586,7 @@ pub fn check_shape(
         control_rods: control_rods.len() as u32,
         ports,
         taps,
+        controllers,
         air_steps,
     })
 }
@@ -1024,6 +1051,67 @@ mod tests {
         assert_eq!(shape.taps, vec![[1, 1, 0]]);
         assert_eq!(shape.ports, vec![[2, 1, 1]]);
         assert_eq!(shape.parts, 27);
+    }
+
+    #[test]
+    fn a_two_controller_reactor_has_one_master_and_ticks_once() {
+        // The book's reactor with a second controller in its shell (the edge at
+        // [2, 1, 0]): upstream simulates the assembled machine once, so exactly
+        // one of the two controllers owns the tick and the other runs nothing.
+        let mut cells = book_reactor();
+        cells.insert([2, 1, 0], Part::Controller);
+        let shape = shape_of(&cells).expect("a two-controller reactor still forms");
+        assert_eq!(
+            shape.controllers,
+            vec![[0, 1, 1], [2, 1, 0]],
+            "both controllers of the shell are named"
+        );
+        assert_eq!(
+            shape.master_controller(),
+            Some([0, 1, 1]),
+            "the master is the lowest controller coordinate"
+        );
+        assert!(shape.owns_tick([0, 1, 1]), "the master owns the tick");
+        assert!(
+            !shape.owns_tick([2, 1, 0]),
+            "the second controller must not tick the simulation again"
+        );
+        assert!(
+            !shape.owns_tick([1, 1, 1]),
+            "the fuel rod is no controller at all"
+        );
+        // The single-tick rule end to end: dispatch one tick per controller per
+        // level tick through `owns_tick`, and the machine must land on the
+        // one-simulation trajectory (126.8 FE/t, 0.028 mB/t), not double it.
+        let design = first_reactor();
+        let mut reactor = Reactor::new();
+        reactor.insert_ingots(&design, 4);
+        reactor.toggle();
+        for _ in 0..300 {
+            for controller in &shape.controllers {
+                if shape.owns_tick(*controller) {
+                    reactor.tick(&design);
+                }
+            }
+        }
+        let before = reactor.energy;
+        for _ in 0..100 {
+            for controller in &shape.controllers {
+                if shape.owns_tick(*controller) {
+                    reactor.tick(&design);
+                }
+            }
+        }
+        let average = (reactor.energy - before) / 100.0;
+        assert!(
+            (average - 126.796_188).abs() < 0.05,
+            "two controllers averaged {average} FE/t, not one simulation"
+        );
+        assert_eq!(
+            (reactor.fuel, reactor.waste),
+            (3_989, 11),
+            "two controllers burned one simulation's fuel (0.028 mB/t)"
+        );
     }
 
     #[test]

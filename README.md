@@ -14,7 +14,7 @@ One flat **`.hmod`** (`bigreactors.hmod`), the SDK format of 2026-11-18: content
 code in one package, so nothing else has to be installed.
 
 ```text
-horizon-mod.toml     the only manifest: id, version 0.2.5, api 0.2, the [native] pins
+horizon-mod.toml     the only manifest: id, version 0.2.7, api 0.2, the [native] pins
 Cargo.toml           one crate; the only dependency is horizon-mod-api from .horizon/sdk/
 src/lib.rs           the one #[mod_api::horizon_mod] impl Hooks (glue and Parts)
 src/runtime.rs       the pure reactor and energizer logic, 38 tests
@@ -31,7 +31,9 @@ LICENSE, LICENSE-NOTICE.md, icon.png
   `basic_reactorcontrolrod` on the top face above the rod,
   `basic_reactorsolidaccessport` and `basic_reactorpowertapfe_active`.
 - **Right-click the controller** to switch the reactor on or off (upstream's GUI
-  button). A shape that does not form tells you why.
+  button). A shape that does not form tells you why. A shell with several
+  controllers still simulates once, on its master (the lowest controller);
+  every controller reads and switches that one machine.
 - **Fuel** goes in through the Solid Access Port: one yellorium ingot is
   1,000 mB. The port's slot is a real container, so hoppers work.
 - **The reactor runs the upstream simulation**: radiation, fuel heat, reactor
