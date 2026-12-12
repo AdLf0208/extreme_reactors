@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.8 — 2026-12-13
+
+Control-rod insertion. The command bigreactors insertion at a controller takes a value from 0 to 100 (clamped, operator level 2, like status) and sets it on the reactor's master controller, for every assembly together — upstream's set-all setter, in place of its GUI slider. The simulation scales both the heat-effective radiation and the raw intensity that drives fuel use by (100 - insertion) / 100, exactly as upstream ReactorLogic does, so fuel burn falls with the same factor. On the book's 3x3x3 at 4,000 mB: insertion 50 steadies at the unit-test-predicted 90.29 FE/t (not half of 126.8, because the heat penalties ease as the reactor cools to about 309 degrees) and burns 5 mB in 400 ticks instead of 11; insertion 100 burns no fuel at all while the stored heat radiates away as FE and both heats fall toward ambient; insertion 0 reproduces 126.8 FE/t. Status gains an insertion field. Differing insertion values per assembly are not ported (blocked on a per-fuel-rod control-rod link the port's aggregated tick does not have).
+
 ## 0.2.7 — 2026-12-12
 
 One master per reactor. A reactor whose shell holds several controllers used to simulate once per controller, each in its own saved compound, so two controllers made about 253.6 FE/t and burnt fuel twice as fast from a second tank. Now the reactor runs the rule the energizer already runs: the lowest controller of the shell is the master, only it ticks, and every other controller is the same control surface (a click on any of them switches the one machine, and status and the receive face read the master's state). The two-controller 3x3x3 therefore stays at one simulation, about 126.8 FE/t and 0.028 mB/t, read from both controllers.

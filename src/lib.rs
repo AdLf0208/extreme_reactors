@@ -42,6 +42,10 @@ const PORT_SLOTS: usize = 1;
 /// The readout's usage and operator level. It names a container's contents at
 /// player-chosen coordinates, so it is a gamemaster tool (level 2), as `/data` is.
 const STATUS_USAGE: &str = "bigreactors status <pos:block_pos>";
+/// The insertion setter's usage: upstream's control-rod GUI slider, as a command
+/// (this port's established substitute for a GUI button). Same level as status:
+/// it changes a machine's state at player-chosen coordinates.
+const INSERTION_USAGE: &str = "bigreactors insertion <pos:block_pos> <percent:integer>";
 const STATUS_LEVEL: u8 = 2;
 
 /// The energizer's four blocks (`EnergizerPartType` in the jar's registry).
@@ -638,12 +642,16 @@ impl Hooks for Mod {
     }
 
     /// `/bigreactors status <pos>`: a read-only view of a reactor, for players and the harness
-    /// (upstream has no command).
+    /// (upstream has no command), and `/bigreactors insertion <pos> <0-100>`: set every
+    /// assembly's control-rod insertion (upstream's GUI slider / set-all setter).
     fn register_commands(&self, _host: &mut dyn ServerHost, event: &mut RegisterCommandsEvent<'_>) {
         event.commands.push(Command::op(STATUS_USAGE, STATUS_LEVEL));
+        event
+            .commands
+            .push(Command::op(INSERTION_USAGE, STATUS_LEVEL));
     }
 
-    /// The `/bigreactors` command body: read a reactor's state.
+    /// The `/bigreactors` command body: read a reactor's state, or set its insertion.
     fn run_mod_command(
         &self,
         host: &mut dyn ServerHost,
@@ -652,16 +660,29 @@ impl Hooks for Mod {
         if event.command.literals.first().map(String::as_str) != Some("bigreactors") {
             return Flow::Continue;
         }
-        if event.command.literals.get(1).map(String::as_str) != Some("status") {
-            return Flow::Continue;
+        match event.command.literals.get(1).map(String::as_str) {
+            Some("status") => {
+                let Some(pos) = position_argument(event.command.argument("pos")) else {
+                    feedback(host, "Usage: /bigreactors status <x> <y> <z>");
+                    return Flow::Cancel;
+                };
+                let line = status_text(host, pos);
+                feedback(host, &line);
+                Flow::Cancel
+            }
+            Some("insertion") => {
+                let pos = position_argument(event.command.argument("pos"));
+                let percent = integer_argument(event.command.argument("percent"));
+                let (Some(pos), Some(percent)) = (pos, percent) else {
+                    feedback(host, "Usage: /bigreactors insertion <x> <y> <z> <0-100>");
+                    return Flow::Cancel;
+                };
+                let line = set_insertion_text(host, pos, percent);
+                feedback(host, &line);
+                Flow::Cancel
+            }
+            _ => Flow::Continue,
         }
-        let Some(pos) = position_argument(event.command.argument("pos")) else {
-            feedback(host, "Usage: /bigreactors status <x> <y> <z>");
-            return Flow::Cancel;
-        };
-        let line = status_text(host, pos);
-        feedback(host, &line);
-        Flow::Cancel
     }
 
     /// A committed block change drops only the formations it can touch: one inside a
@@ -1439,6 +1460,8 @@ fn reactor_state(nbt: &Compound) -> Reactor {
     reactor.energy = whole + read_f64(nbt, "energy_fraction").unwrap_or(0.0);
     reactor.fertility = read_f64(nbt, "fertility").unwrap_or(1.0);
     reactor.accumulator = read_f64(nbt, "fuel_accumulator").unwrap_or(0.0);
+    // Saves from before insertion existed carry no key: retracted, as upstream.
+    reactor.insertion = read_int(nbt, "insertion").clamp(0, 100);
     reactor
 }
 
@@ -1483,6 +1506,7 @@ fn store_reactor(nbt: &mut Compound, reactor: &Reactor) {
     );
     write_f64(nbt, "fertility", reactor.fertility);
     write_f64(nbt, "fuel_accumulator", reactor.accumulator);
+    write_int(nbt, "insertion", reactor.insertion.clamp(0, 100));
 }
 
 // ---------------------------------------------------------------------------
@@ -1613,6 +1637,61 @@ fn in_place_level(host: &dyn ServerHost) -> Option<LevelRef> {
 // `/bigreactors status`
 // ---------------------------------------------------------------------------
 
+/// Sets a formed reactor's insertion (every assembly, as upstream's set-all
+/// setter), in its master's saved compound; the line `/bigreactors insertion`
+/// prints back. An unformed reactor is refused unchanged.
+fn set_insertion_text(host: &mut dyn ServerHost, pos: [i32; 3], percent: i32) -> String {
+    let Some(level) = in_place_level(host) else {
+        return format!("No reactor block at {}, {}, {}.", pos[0], pos[1], pos[2]);
+    };
+    match block_at(host, level, pos).as_deref() {
+        Some(CONTROLLER) => {}
+        Some(_) => {
+            return format!(
+                "No reactor controller at {}, {}, {}.",
+                pos[0], pos[1], pos[2]
+            );
+        }
+        None => {
+            return format!("No reactor block at {}, {}, {}.", pos[0], pos[1], pos[2]);
+        }
+    }
+    match read_scan(host, level, pos) {
+        Ok(formed) => {
+            let Some(master) = formed.shape.master_controller() else {
+                return format!(
+                    "Reactor at {},{},{}: not formed, insertion unchanged",
+                    pos[0], pos[1], pos[2]
+                );
+            };
+            let Some(entity) = host.block_entity(level, master) else {
+                return format!(
+                    "Reactor at {},{},{}: not formed, insertion unchanged",
+                    pos[0], pos[1], pos[2]
+                );
+            };
+            let mut reactor = reactor_state(&entity.data(host).unwrap_or_default());
+            let clamped = reactor.set_insertion(percent);
+            let mut patch = Compound::new();
+            store_reactor(&mut patch, &reactor);
+            if entity.merge_data(host, patch).is_err() {
+                return format!(
+                    "Reactor at {},{},{}: insertion {}% could not be saved",
+                    pos[0], pos[1], pos[2], clamped
+                );
+            }
+            format!(
+                "Reactor at {},{},{}: insertion {}%",
+                pos[0], pos[1], pos[2], clamped
+            )
+        }
+        Err(reason) => format!(
+            "Reactor at {},{},{}: not formed ({reason}), insertion unchanged",
+            pos[0], pos[1], pos[2]
+        ),
+    }
+}
+
 /// The block's state, as `/bigreactors status` prints it: one line the harness parses.
 fn status_text(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
     let Some(level) = in_place_level(host) else {
@@ -1644,7 +1723,7 @@ fn status_text(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
                         .unwrap_or_else(|| data.clone());
                     let reactor = reactor_state(&master_data);
                     format!(
-                        "Reactor at {},{},{}: formed {}x{}x{}, {} fuel rods, {} control rods, {}/{} FE, fuel {}, waste {}, heat {:.1}, fuel heat {:.1}, active {}, t={}, scans={}",
+                        "Reactor at {},{},{}: formed {}x{}x{}, {} fuel rods, {} control rods, {}/{} FE, fuel {}, waste {}, heat {:.1}, fuel heat {:.1}, insertion {}%, active {}, t={}, scans={}",
                         pos[0],
                         pos[1],
                         pos[2],
@@ -1659,14 +1738,22 @@ fn status_text(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
                         reactor.waste,
                         reactor.reactor_heat,
                         reactor.fuel_heat,
+                        reactor.insertion.clamp(0, 100),
                         reactor.active,
                         time,
                         scans
                     )
                 }
                 Err(reason) => format!(
-                    "Reactor at {},{},{}: not formed ({reason}), fuel {}, active {}, t={}, scans={}",
-                    pos[0], pos[1], pos[2], reactor.fuel, reactor.active, time, scans
+                    "Reactor at {},{},{}: not formed ({reason}), insertion {}%, fuel {}, active {}, t={}, scans={}",
+                    pos[0],
+                    pos[1],
+                    pos[2],
+                    reactor.insertion.clamp(0, 100),
+                    reactor.fuel,
+                    reactor.active,
+                    time,
+                    scans
                 ),
             }
         }
@@ -1785,6 +1872,13 @@ fn position_argument(value: Option<&CommandArgumentValue>) -> Option<[i32; 3]> {
     }
 }
 
+fn integer_argument(value: Option<&CommandArgumentValue>) -> Option<i32> {
+    match value? {
+        CommandArgumentValue::Integer(percent) => Some(*percent),
+        _ => None,
+    }
+}
+
 fn feedback(host: &mut dyn ServerHost, line: &str) {
     let _ = host.commands().feedback(Text::literal(line));
 }
@@ -1864,9 +1958,11 @@ mod tests {
         reactor.energy = 1_234.5;
         reactor.fuel_heat = 88.25;
         reactor.reactor_heat = 61.5;
+        reactor.insertion = 37;
         store_reactor(&mut nbt, &reactor);
         let back = reactor_state(&nbt);
         assert_eq!(back, reactor);
+        assert_eq!(read_int(&nbt, "insertion"), 37);
         assert_eq!(read_int(&nbt, "energy"), 1_234);
         assert!((read_f64(&nbt, "energy_fraction").unwrap_or(0.0) - 0.5).abs() < 1e-9);
     }
@@ -1879,6 +1975,26 @@ mod tests {
         let command = Command::op(STATUS_USAGE, STATUS_LEVEL);
         assert_eq!(command.level, 2);
         assert!(command.usage.starts_with("bigreactors status "));
+    }
+
+    #[test]
+    fn the_insertion_command_is_operator_only_and_takes_an_integer() {
+        // The setter changes a machine's physics at player-chosen coordinates, so
+        // it carries the status readout's operator level; its percent arrives as
+        // the pin's integer argument kind.
+        let command = Command::op(INSERTION_USAGE, STATUS_LEVEL);
+        assert_eq!(command.level, 2);
+        assert!(command.usage.starts_with("bigreactors insertion "));
+        assert!(command.usage.contains("<percent:integer>"));
+        assert_eq!(
+            integer_argument(Some(&CommandArgumentValue::Integer(42))),
+            Some(42)
+        );
+        assert_eq!(
+            integer_argument(Some(&CommandArgumentValue::String("42".into()))),
+            None
+        );
+        assert_eq!(integer_argument(None), None);
     }
 
     #[test]
@@ -2097,6 +2213,10 @@ mod tests {
         let reactor = reactor_state(&Compound::new());
         assert!(!reactor.active);
         assert_eq!(reactor.fuel, 0);
+        assert_eq!(
+            reactor.insertion, 0,
+            "a save with no insertion key is retracted"
+        );
         assert!((reactor.reactor_heat - Reactor::new().reactor_heat).abs() < f64::EPSILON);
         assert!((reactor.fertility - 1.0).abs() < f64::EPSILON);
     }

@@ -55,7 +55,7 @@ and worldgen, the guide book, and every GUI.
 | fuel | Solid Access Port: Yellorium ingot = 1,000 mB reactant | the same, through the port's one slot |
 | waste | produced 1:1 with the fuel, ejected through the port | produced 1:1 and kept in the tank (no ejection yet: gap) |
 | energy | the buffer is on every part, extracted by the active tap at 50,000 FE/t | the controller holds the buffer; the tap's own 50,000 FE buffer is filled from it and pushes out at `level_tick_post` |
-| control rods | insertion slider per rod scales the radiation | insertion fixed at 0 (fully retracted): the cap is geometry |
+| control rods | insertion slider per rod scales the radiation | set-all insertion by command since 0.2.8 (one value for every assembly; differing per-assembly values blocked — see the 0.2.8 section) |
 | moderators | air plus 20+ registered solid moderators | air only (the casing and interior air moderate with `Moderator.AIR`) |
 
 ## Hooks
@@ -101,8 +101,9 @@ objects → the string form (`#c:ingots/iron`).
   obtainable only by `give` until then.
 - **The reinforced variant** — a second block set with 1.0 efficiency, 1,000
   block max size and a 30,000 FE part capacity.
-- **Control-rod insertion** — the signature feature of the mod; needs a GUI or a
-  command surface, and the per-rod radiation model it feeds.
+- **Differing per-assembly insertions** — `blocked(ReactorFuelRodEntity._controlRod)`:
+  set-all insertion landed in 0.2.8; separate values per assembly need the
+  per-fuel-rod link the aggregated tick does not have.
 - **Solid moderators** — graphite/iron/diamond blocks registered as moderators
   (the API can read them; the slice reads air only).
 - **GUIs** — the controller's screen (fuel/waste/heat/energy bars), the port's
@@ -1174,20 +1175,133 @@ first attempt left mis-indented was re-indented).
 
 Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-review
 
+## Control-rod insertion — 0.2.8 (2026-12-13)
+
+Gate first (`ports/_shared/evidence/bigreactors/insertion/gate-insertion.log`,
+PASS for the set-all subset): upstream `ReactorLogic.java:364-368` scales both
+the scaled intensity and the raw (fuel-use) intensity by
+`(100 - source.getControlRodInsertionRatio()) / 100`, one fuel-rod source per
+tick round-robin (`:219`), each fuel rod linked to its own control rod
+(`ReactorFuelRodEntity.java:227`, `ReactorControlRodEntity.java:69-90`), and the
+machine-level setter sets every attached rod clamped 0-100
+(`MultiblockReactor.java:558-562`). No new pin surface was needed:
+`register_commands` (v2, `integer` argument kind) and `run_mod_command` at pin
+`11cd443`, with `CommandArgumentValue::Integer`, plus the `block_entity_tick`
+the reactor already runs on. Differing insertions per assembly stay
+`blocked(ReactorFuelRodEntity._controlRod)`: this port's tick is aggregated
+(one irradiation per reactor tick, control rods as a count in `Design`), so it
+has no per-fuel-rod link to hang separate values on — the set-all value below
+is exact for the one assembly this slice simulates and for every assembly set
+together, which is upstream's own set-all button.
+
+| Before (0.2.7) | Now (0.2.8) |
+|---|---|
+| insertion fixed at 0; the control rod was geometry | `Reactor.insertion` (0-100, default 0, clamped by `set_insertion`/`insertion_factor`) scales scaled and raw intensities in `irradiate()` |
+| no surface to set it | `/bigreactors insertion <controller> <percent:integer>` (operator level 2) writes the master's saved compound `insertion`; status prints `insertion N%`; an unformed reactor refuses unchanged; saves without the key read 0 |
+
+Tests, written first and watched red (`sdk-test-red.log`: no `insertion` field,
+no `set_insertion`/`insertion_factor`, TEST_EXIT:101): clamping and factors;
+`fifty_percent_insertion_predicts_the_steady_rate_and_fuel_burn` — **90.291175
+FE/t** averaged over ticks 301-400, fuel 3995 / waste 5 after 400 ticks, heats
+309.4 / 1485.5 (predicted by an independent transcription before the Rust code,
+not half of 126.8: the heat penalties ease as the reactor cools);
+`full_insertion_stops_fuel_use_while_stored_heat_radiates` (fuel/waste frozen
+for 200 ticks at 100%, FE still arrives from stored heat, second-hundred tail
+11.2 FE/t, heats 35.0 / 85.4); `returning_to_zero_insertion_reproduces_the_reference_rate`
+(126.750611 FE/t, fuel 3987 / waste 13). **68 tests** in all.
+
+### In-game proof (phase K, `--offscreen`, launcher build `native-11cd443-b0ab68774d3b`; no screenshot taken, no visual claim)
+
+```
+  after insertion 50: ... insertion 50%, active false ...
+  after insertion 150 (clamp control): ... insertion 100%, active false ...
+  113 ticks: 26096 -> 36300 FE, 90.30 FE/t at insertion 50 (predicted 90.3, retracted 126.8); fuel 3996 -> 3994 mB (2 in window)
+  insertion 50 steady: 90.30 FE/t, 2 mB in 113 ticks, heat 309.4
+  at insertion 100: ... fuel 3994, waste 6, heat 298.8, fuel heat 1329.8, insertion 100% ...
+  after 200 ticks at 100%: ... fuel 3994, waste 6, heat 30.5, fuel heat 67.1, insertion 100% ...
+  stored heat radiated: FE 38219 -> 43297, heat 30.5, fuel heat 67.1, fuel unchanged 3994 mB
+  114 ticks at 100%: 0.89 FE/t (decayed tail, not 126.8): ... heat 20.3, fuel heat 25.5 ...
+  114 ticks: 126.73 FE/t at insertion 0 (upstream 126.8); fuel 3988 -> 3985 mB (3)
+  insertion 0 reproduces 126.8 FE/t: 126.73 FE/t, heat 426.1
+```
+
+- **Insertion 50** (set while off, then fuelled with 4,000 mB and switched on):
+  **90.30 FE/t** over the 113-tick window at steady heat **309.4** (fuel heat
+  1485.4), burning 2 mB in the window (~0.018 mB/t at integer resolution over
+  that window; the unit test pins the exact halved burn: 5 mB in 400 ticks).
+- **Insertion 100**: fuel and waste are exactly **3994 / 6** after 200 ticks;
+  the stored heat radiates **38,219 -> 43,297 FE** while the heats fall to
+  **30.5 / 67.1**, and the following 114 ticks make **0.89 FE/t** at heat 20.3.
+- **Insertion 0** again: **126.73 FE/t** over 114 ticks, 3 mB burnt, heat
+  **426.1** — the retracted reference rate reproduced.
+- Counterfactuals, each `FAIL` + `EXIT:1`: `SELFTEST=insertion` flips the 50%
+  window to the retracted 123-131 and the real **90.30 FE/t** fails it
+  (`e2e-insertion-selftest.log`); the **delivered 0.2.7 package** (game
+  `native-11cd443-16379d4bc27d` built from the preserved
+  `bigreactors-0.2.7-delivered.hmod`) has no insertion field in status, ignores
+  the command, and makes **119.00 FE/t** at heat 426.2 against the 85-96 window
+  (`e2e-027-counterfactual.log`); the unmodded control fails placing the fuel
+  rod (`e2e-control.log`).
+- Phases A–J are unchanged and green in the same default run (`PASS` +
+  `EXIT:0`, `insertion/e2e-default.log`): J reads 128.7 FE/t over its 130-tick
+  window (one simulation), the budget reads `scans=4`, G keeps
+  `yellorium_ingot x3`, H's old port reads `not formed`, I reads `visits=2` on /
+  `visits=0` off. After the 0.2.7 counterfactual the launcher export cache
+  holds the 0.2.7 game; the deliverable is the package in the port.
+
+### Coverage (this slice's families)
+
+| family | status |
+|---|---|
+| insertion factor in the tick (scaled and raw) | tested — runtime tests above and phase K |
+| `/bigreactors insertion` command surface (set, clamp, status field) | tested — phase K (50 set, 150 clamps to 100, back to 50, then 100, then 0, each parsed from status) |
+| insertion 100: fuel stops, stored heat radiates | tested — phase K (fuel/waste exact over 200 ticks, heats radiated, late rate <10 FE/t) |
+| insertion 0 reproduces 126.8 FE/t | tested — existing phases D/J windows plus phase K's return to 0 |
+| differing insertion per assembly | blocked(ReactorFuelRodEntity._controlRod) — no per-fuel-rod link in the aggregated tick; set-all only |
+| delivered 0.2.7 counterfactual | tested — no insertion field, 119.00 FE/t vs the 85-96 window, `FAIL` + `EXIT:1` |
+| every earlier family (reactor, energizer, content, recipes, loot, budget, partial fuel, membership, master per reactor) | tested — phases A-I and J in the same default run |
+
+### Deviations added by this slice
+
+- **One insertion for the whole reactor.** Upstream stores a ratio per control
+  rod and irradiates from one fuel rod at a time; this port simulates one
+  aggregated irradiation per tick, so a single value (the set-all value) scales
+  it. Two assemblies at different insertions would need the per-source tick.
+- **The command clamps instead of refusing.** Upstream's rod-level setter
+  refuses out-of-range values, its machine-level setter and GUI clamp; the
+  command follows the machine-level setter (150 reads back 100 in phase K).
+- **Insertion lives in the master's compound**, like every other reactor state
+  since 0.2.7; a pre-0.2.8 save reads 0 (retracted).
+
+### Ladder and package (0.2.8)
+
+| Step | Result |
+|---|---|
+| unit `cargo test --offline` | **68 passed, 0 failed** (`insertion/sdk-test.log`, TEST_EXIT:0) |
+| clippy `-D warnings`, `cargo fmt --check` | exit 0, 0 warnings, clean (`sdk-clippy.log`, `sdk-fmt.log`) |
+| package build x2 | **91,283 B**, sha256 `d139ca7b5d8779353c77323e2ab005d4e5173482b5ba6abc5c76932cffdde0d3`, 107 entries, `cmp` identical, no packed `Cargo.lock` (`sdk-build.log`) |
+| `cargo horizon-mod check` / `fits --build 11cd443…` | `bigreactors 0.2.8 (native-mod, format native-1/11cd4438…/e59da909…, for 26.3)`, `11cd443 made for`, exit 0 (`sdk-check-fits.log`) |
+| dialect | 23 recipe/loot files in the 26.3 dialect, exit 0 (`sdk-dialect.log`) |
+| `verify-sdk-package.py bigreactors` | **1/1**, runtime byte-identical inside the package (sha256 `d30a40be…64c12e`), 68 tests (`verify.log`) |
+| compiles | `BUILD_LOCAL` unset for test/clippy/fmt/build (forwarded to the remote runner); scoped `BUILD_LOCAL=1` only for the `check`/`fits` step, which reads the local SDK channel (`HORIZON_SDK_BASE=…/sdk/11cd443/channel`) |
+| in game (launcher build `native-11cd443-b0ab68774d3b`, `--offscreen`) | **PASS + EXIT:0** (`insertion/e2e-default.log`), phases A–K |
+| counterfactuals | `SELFTEST=insertion` → 90.30 FE/t vs the flipped retracted window, `FAIL` + `EXIT:1`; delivered 0.2.7 → **119.00 FE/t** vs 85–96, `FAIL` + `EXIT:1`; unmodded control → `FAIL` + `EXIT:1` |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
 ## Next slice
 
-**Control-rod insertion** (recorded gap: "Control-rod insertion — the
-signature feature of the mod; needs a GUI or a command surface, and the
-per-rod radiation model it feeds"; `FINDINGS.md` records upstream scaling a
-rod's radiation by `(100 − insertion)/100`). Fits the machines tier: the pure
-runtime already carries control rods in the shape and design, so insertion is
-a per-assembly factor in `Reactor::tick` plus a surface to set it (a
-`/bigreactors insertion <pos> <0-100>` command is this port's established
-substitute for a GUI button, as the on/off right-click and the status
-readout already are). In-game proof: on the book's 3x3x3 at 4,000 mB, set
-insertion 50 and assert the parsed `/bigreactors status` steady rate and fuel
-burn fall to the runtime-predicted half-insertion values (computed in the
-red-first unit test, not guessed), then set 100 and assert FE production
-stops while stored heat still radiates; insertion 0 must reproduce today's
-126.8 FE/t exactly, and the delivered 0.2.7 package (insertion fixed at 0)
-must FAIL the 50-percent assertion.
+**Solid moderators** (recorded gap: "Solid moderators — graphite/iron/diamond
+blocks registered as moderators (the API can read them; the slice reads air
+only)"; `FINDINGS.md` gives upstream `Moderator.AIR` (0.1/0.25/1.1) and the
+irradiation walk that crosses moderator cells). Fits the machines tier: the
+shape scan already walks the interior, so reading a moderator block's
+absorption/heat-efficiency/moderation/conductivity per crossed cell (instead
+of air for every cell) plus a runtime-predicted steady rate is the slice.
+In-game proof: on the book's 3x3x3 at 4,000 mB with a moderator block filling
+the interior run the radiation crosses, assert the parsed
+`/bigreactors status` steady rate and fuel burn move to the red-first unit
+test's predicted moderator values (computed from the upstream moderator
+constants, not guessed), an air-only control on the same reactor reproduces
+126.8 FE/t, and the delivered 0.2.8 package (air only) must FAIL the moderator
+rate assertion.

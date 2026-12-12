@@ -14,7 +14,7 @@ One flat **`.hmod`** (`bigreactors.hmod`), the SDK format of 2026-11-18: content
 code in one package, so nothing else has to be installed.
 
 ```text
-horizon-mod.toml     the only manifest: id, version 0.2.7, api 0.2, the [native] pins
+horizon-mod.toml     the only manifest: id, version 0.2.8, api 0.2, the [native] pins
 Cargo.toml           one crate; the only dependency is horizon-mod-api from .horizon/sdk/
 src/lib.rs           the one #[mod_api::horizon_mod] impl Hooks (glue and Parts)
 src/runtime.rs       the pure reactor and energizer logic, 38 tests
@@ -54,6 +54,11 @@ LICENSE, LICENSE-NOTICE.md, icon.png
   reactor's controller is also a receive face, so one machine can feed the other.
 - `/bigreactors status <pos>` prints a read-only view of any of the blocks
   (upstream has no command; this is the harness and player view).
+- **Control-rod insertion**: `/bigreactors insertion <controller> <0-100>` sets
+  every assembly's insertion (upstream's GUI slider, set-all). Radiation and
+  fuel use both scale by (100 - insertion) / 100: at 50% the book's reactor
+  steadies at about 90.3 FE/t burning half as much fuel, at 100% it burns
+  nothing while its stored heat radiates away, at 0% it is the 126.8 FE/t above.
 - Carried content: the ten blocks with their own models and textures, yellorium
   and graphite ingots, nine block recipes, graphite smelting/blasting from
   coal/charcoal, loot tables, the vanilla `minecraft:mineable/pickaxe` and
@@ -70,7 +75,8 @@ until then).
   **reinforced** variant; **fluids** (coolants, steam, active cooling);
   **ores/worldgen**; the energizer's charging and computer ports, and its cell
   recipe (it needs the ore chain's crystals).
-- **Control-rod insertion** (fixed at 0: the rod is the assembly cap), **solid
+- **Per-assembly insertion values** (one insertion for the whole reactor, as
+  upstream's set-all; differing values per assembly are a gap), **solid
   moderators** (air only), **waste ejection**, every **GUI**, the guide book.
 - The reactor's energy buffer lives in the controller and is exposed through the
   tap only; upstream exposes it on every part.

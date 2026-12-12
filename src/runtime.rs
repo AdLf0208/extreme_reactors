@@ -167,6 +167,10 @@ pub struct Reactor {
     pub fertility: f64,
     /// Fuel fraction not yet turned into waste (upstream's `_radiationFuelUsage`).
     pub accumulator: f64,
+    /// Control-rod insertion, 0 (retracted) to 100 (fully inserted), applied to
+    /// every assembly of this reactor (upstream's set-all
+    /// `MultiblockReactor.setControlRodsInsertionRatio`).
+    pub insertion: i32,
 }
 
 impl Default for Reactor {
@@ -187,7 +191,22 @@ impl Reactor {
             energy: 0.0,
             fertility: 1.0,
             accumulator: 0.0,
+            insertion: 0,
         }
+    }
+
+    /// Sets control-rod insertion, clamped to 0..=100 (upstream's machine-level
+    /// setter clamps with `Mth.clamp`); returns the value now in force.
+    pub fn set_insertion(&mut self, percent: i32) -> i32 {
+        self.insertion = percent.clamp(0, 100);
+        self.insertion
+    }
+
+    /// The radiation factor insertion leaves: `(100 - insertion) / 100`
+    /// (upstream `ReactorLogic`: 100% insertion is a 100% reduction).
+    #[must_use]
+    pub fn insertion_factor(&self) -> f64 {
+        f64::from(100 - self.insertion.clamp(0, 100)) / 100.0
     }
 
     /// Adds fuel, bounded by the tank and by what the buffer holds.
@@ -262,6 +281,12 @@ impl Reactor {
         let mut scaled = raw_intensity.powf(STANDARD_REACTIVITY);
         let rods = f64::from(design.control_rods);
         scaled = (scaled / rods).powf(STANDARD_REACTIVITY) * rods;
+        // Upstream ReactorLogic.java:364-368: the factor scales the scaled
+        // intensity AND the raw intensity that drives fuel use, so fuel burn
+        // falls with the same factor as the heat-effective radiation.
+        let control_rod_factor = self.insertion_factor();
+        scaled *= control_rod_factor;
+        let raw_for_fuel_use = raw_intensity * control_rod_factor;
         let effective = scaled * (1.0 + (-0.95 * (-10.0 * (-0.0012 * self.fuel_heat).exp()).exp()));
         let hardness = 0.2 + 0.8 * radiation_penalty;
         let fertility_modifier = if self.fertility <= 1.0 {
@@ -270,7 +295,7 @@ impl Reactor {
             self.fertility.log10() + 1.0
         };
         out.fuel_used = 0.0;
-        self.accumulator += FUEL_UNITS_PER_FISSION_EVENT * raw_intensity / fertility_modifier;
+        self.accumulator += FUEL_UNITS_PER_FISSION_EVENT * raw_for_fuel_use / fertility_modifier;
 
         // The rod's own share, then the moderator cells along the plane.
         self.fuel_heat += ENERGY_PER_RADIATION_UNIT * effective
@@ -1304,6 +1329,145 @@ mod tests {
         );
         assert!(
             (reactor.reactor_heat - 426.187_937).abs() < 0.5,
+            "reactor heat {}",
+            reactor.reactor_heat
+        );
+    }
+
+    #[test]
+    fn insertion_defaults_to_retracted_and_clamps_to_0_100() {
+        let mut reactor = Reactor::new();
+        assert_eq!(reactor.insertion, 0, "a new reactor's rods are retracted");
+        assert!(
+            (reactor.insertion_factor() - 1.0).abs() < f64::EPSILON,
+            "0% insertion leaves radiation whole"
+        );
+        assert_eq!(reactor.set_insertion(50), 50);
+        assert_eq!(reactor.insertion, 50);
+        assert!(
+            (reactor.insertion_factor() - 0.5).abs() < f64::EPSILON,
+            "50% insertion halves the factor"
+        );
+        assert_eq!(
+            reactor.set_insertion(150),
+            100,
+            "upstream clamps at the machine"
+        );
+        assert_eq!(reactor.insertion, 100);
+        assert!(
+            reactor.insertion_factor().abs() < f64::EPSILON,
+            "100% insertion leaves no radiation"
+        );
+        assert_eq!(reactor.set_insertion(-5), 0);
+        assert_eq!(reactor.insertion, 0);
+    }
+
+    #[test]
+    fn fifty_percent_insertion_predicts_the_steady_rate_and_fuel_burn() {
+        // Upstream ReactorLogic.java:364-368 scales BOTH the scaled intensity and
+        // the raw intensity (fuel use) by (100-insertion)/100. At 50% the heat
+        // penalties ease as the reactor cools, so the steady rate is the pinned
+        // 90.29 FE/t — not half of 126.8 — and the burn halves with the raw term.
+        let design = first_reactor();
+        let mut reactor = Reactor::new();
+        reactor.insert_ingots(&design, 4);
+        reactor.toggle();
+        reactor.set_insertion(50);
+        run(&mut reactor, &design, 300);
+        let before = reactor.energy;
+        run(&mut reactor, &design, 100);
+        let average = (reactor.energy - before) / 100.0;
+        assert!(
+            (average - 90.291_175).abs() < 0.05,
+            "50% insertion averaged {average} FE/t, not the predicted 90.29"
+        );
+        assert_eq!(
+            (reactor.fuel, reactor.waste),
+            (3_995, 5),
+            "50% insertion burns half the raw fuel (5 mB in 400 ticks, not 11)"
+        );
+        assert!(
+            (reactor.reactor_heat - 309.402).abs() < 0.5,
+            "reactor heat {}",
+            reactor.reactor_heat
+        );
+        assert!(
+            (reactor.fuel_heat - 1_485.53).abs() < 0.5,
+            "fuel heat {}",
+            reactor.fuel_heat
+        );
+    }
+
+    #[test]
+    fn full_insertion_stops_fuel_use_while_stored_heat_radiates() {
+        let design = first_reactor();
+        let mut reactor = Reactor::new();
+        reactor.insert_ingots(&design, 4);
+        reactor.toggle();
+        reactor.set_insertion(50);
+        run(&mut reactor, &design, 400);
+        let (fuel, waste, energy) = (reactor.fuel, reactor.waste, reactor.energy);
+        reactor.set_insertion(100);
+        run(&mut reactor, &design, 100);
+        let after_first = reactor.energy;
+        assert_eq!(
+            (reactor.fuel, reactor.waste),
+            (fuel, waste),
+            "100% insertion burns no fuel"
+        );
+        run(&mut reactor, &design, 100);
+        assert_eq!(
+            (reactor.fuel, reactor.waste),
+            (fuel, waste),
+            "100% insertion still burns no fuel after 200 ticks"
+        );
+        assert!(
+            reactor.energy > energy,
+            "stored heat kept radiating as FE: {energy} -> {}",
+            reactor.energy
+        );
+        assert!(
+            reactor.energy - after_first < 2_000.0,
+            "the second hundred ticks made {} FE, not a decaying tail",
+            reactor.energy - after_first
+        );
+        assert!(
+            (reactor.energy - 37_505.643).abs() < 1.0,
+            "energy after 200 ticks at 100% is {}",
+            reactor.energy
+        );
+        assert!(
+            reactor.reactor_heat < 50.0 && reactor.fuel_heat < 150.0,
+            "heats fell to reactor {} / fuel {}",
+            reactor.reactor_heat,
+            reactor.fuel_heat
+        );
+    }
+
+    #[test]
+    fn returning_to_zero_insertion_reproduces_the_reference_rate() {
+        let design = first_reactor();
+        let mut reactor = Reactor::new();
+        reactor.insert_ingots(&design, 4);
+        reactor.toggle();
+        reactor.set_insertion(50);
+        run(&mut reactor, &design, 400);
+        reactor.set_insertion(0);
+        run(&mut reactor, &design, 200);
+        let before = reactor.energy;
+        run(&mut reactor, &design, 100);
+        let average = (reactor.energy - before) / 100.0;
+        assert!(
+            (average - 126.750_611).abs() < 0.05,
+            "back at 0% insertion averaged {average} FE/t, not the reference rate"
+        );
+        assert_eq!(
+            (reactor.fuel, reactor.waste),
+            (3_987, 13),
+            "0% insertion burns at the reference rate again"
+        );
+        assert!(
+            (reactor.reactor_heat - 426.171).abs() < 0.5,
             "reactor heat {}",
             reactor.reactor_heat
         );

@@ -43,6 +43,13 @@
 #     controllers. The delivered 0.2.6 package fails the same assertion at
 #     ~253.6 FE/t, and SELFTEST=master-per-reactor flips the window to the
 #     doubled rate so the assertion fails on this package too.
+#  K  control-rod insertion (0.2.8): a fresh 3x3x3 at 4,000 mB — insertion 50
+#     steady at the unit-test-predicted ~90.3 FE/t with halved fuel burn,
+#     insertion 100 burns no fuel while stored heat radiates away (heats and
+#     the decaying FE tail parsed from status), insertion 0 reproduces
+#     126.8 FE/t. The delivered 0.2.7 package (no insertion field, command
+#     ignored) fails the 50% rate assertion at ~126.8 FE/t, and
+#     SELFTEST=insertion flips the 50% window to the retracted rate.
 #
 # SELFTEST=1 flips the reactor's trajectory assertion; NEGATIVE=1 flips the
 # energizer's capacity assertion; PEAK_NEGATIVE=1 expects one fresh scan past the
@@ -291,6 +298,9 @@ capacity_of() { sed -nE 's/.* [0-9]+\/([0-9]+) FE.*/\1/p' <<<"$1"; }
 fuel_of() { sed -nE 's/.* fuel ([0-9]+), waste .*/\1/p' <<<"$1"; }
 waste_of() { sed -nE 's/.* waste ([0-9]+), heat .*/\1/p' <<<"$1"; }
 active_of() { sed -nE 's/.* active (true|false), t=.*/\1/p' <<<"$1"; }
+insertion_of() { sed -nE 's/.* insertion ([0-9]+)%.*/\1/p' <<<"$1"; }
+heat_of() { sed -nE 's/.* heat ([0-9.]+), fuel heat.*/\1/p' <<<"$1"; }
+fuel_heat_of() { sed -nE 's/.* fuel heat ([0-9.]+), insertion.*/\1/p' <<<"$1"; }
 cells_of() { sed -nE 's/.* ([0-9]+) cells,.*/\1/p' <<<"$1"; }
 direction_of() { sed -nE 's/.*: (input|output), .*/\1/p' <<<"$1"; }
 scans_of() { sed -nE 's/.* scans=([0-9]+).*/\1/p' <<<"$1"; }
@@ -324,7 +334,7 @@ arena
 # is how the red proof against the delivered 0.2.4 package was taken, and how a single
 # phase is re-run while fixing it. A normal leg runs every phase.
 want() {
-    case " ${PHASES:-G H I J} " in
+    case " ${PHASES:-G H I J K} " in
         *" $1 "*) return 0 ;;
         *) return 1 ;;
     esac
@@ -1290,4 +1300,184 @@ awk -v a="$fuel_a1" -v b="$fuel_b1" 'BEGIN { d = a - b; if (d < 0) d = -d; exit 
 echo "  two controllers, one simulation: ~126.8 FE/t and ~0.028 mB/t read from both controllers"
 fi
 
-echo "PASS: every carried block and item is give-able and place-able, an unknown id is refused, all nine shaped recipes craft with their declared id and count and consume their ingredients (two wrong-ingredient controls stay empty), the four graphite cooking recipes produce graphite, every block drops itself, the 3x3x3 reactor forms and holds the upstream 126.8 FE/t and 0.028 mB/t with a working tap and a receive face, and a 3x3x3 energizer forms at 683212743470724 FE, refuses FE while off, charges from the reactor's tap when on, pushes its FE into the reactor through its output port, scales to 27x at 5x5x5, stops pushing when switched off, and keeps its readout across an unrelated break while a broken shell is re-proven, one energizer serves two adjacent reactors, and a tick that invalidates five machines runs only the budgeted four fresh scans while a status read outside a tick still scans, a tank with room for one ingot keeps the other three of a stack in the port, a machine rebuilt smaller leaves its detached old port inert while the new one still passes FE, a two-controller machine serves each port once a tick and none while off, and a two-controller reactor simulates once at ~126.8 FE/t and ~0.028 mB/t read from both controllers"
+# ---------------------------------------------------------------------------
+# K. Control-rod insertion (0.2.8): 50% steady, 100% stops fuel, 0% reproduces
+# ---------------------------------------------------------------------------
+if want K; then
+echo "== K: control-rod insertion scales radiation and fuel use (3x3x3 at 4,000 mB) =="
+KX0=105
+KZ0=18
+K_CONTROLLER="$KX0 $((Y0 + 1)) $KZ0"
+K_PORT="$((KX0 + 2)) $((Y0 + 1)) $((KZ0 + 1))"
+K_TAP="$((KX0 + 1)) $((Y0 + 1)) $KZ0"
+for y in "$Y0" $((Y0 + 1)) $((Y0 + 2)); do
+    fill_box "$KX0" "$y" "$KZ0" "$((KX0 + 2))" "$y" "$((KZ0 + 2))" bigreactors:basic_reactorcasing
+done
+place "$((KX0 + 1))" $((Y0 + 1)) "$((KZ0 + 1))" bigreactors:basic_reactorfuelrod
+place "$((KX0 + 1))" $((Y0 + 2)) "$((KZ0 + 1))" bigreactors:basic_reactorcontrolrod
+place $K_CONTROLLER bigreactors:basic_reactorcontroller
+place $K_PORT bigreactors:basic_reactorsolidaccessport
+place $K_TAP bigreactors:basic_reactorpowertapfe_active
+ctl wait 8
+line=$(status $K_CONTROLLER)
+echo "  controller: $line"
+case "$line" in
+    *"formed 3x3x3, 1 fuel rods, 1 control rods"*) ;;
+    *) fail "the phase-K reactor did not form: $line" ;;
+esac
+# A package with insertion reads 0% on a fresh reactor. The delivered 0.2.7
+# status has no insertion field at all: note that and continue, so the leg
+# reaches the 50% rate assertion below and fails there at the retracted rate
+# (the counterfactual this phase exists for) instead of at a missing field.
+k_ins=$(insertion_of "$line")
+have_insertion=1
+if [ -z "$k_ins" ]; then
+    have_insertion=0
+    echo "  no insertion field in status (a pre-insertion package); continuing to the rate assertion it must fail"
+elif [ "$k_ins" != 0 ]; then
+    fail "a fresh reactor reads insertion $k_ins%, not 0%: $line"
+fi
+say "bigreactors insertion $K_CONTROLLER 50"
+ctl wait 6
+line=$(status $K_CONTROLLER)
+echo "  after insertion 50: $line"
+k_ins=$(insertion_of "$line")
+if [ "$have_insertion" = 1 ] && [ "$k_ins" != 50 ]; then
+    fail "insertion 50 did not take (reads '${k_ins:-missing}%'): $line"
+fi
+if [ "$have_insertion" = 1 ]; then
+    # Clamp control, still off and unfuelled: 150% upstream clamps to 100%.
+    say "bigreactors insertion $K_CONTROLLER 150"
+    ctl wait 6
+    line=$(status $K_CONTROLLER)
+    echo "  after insertion 150 (clamp control): $line"
+    [ "$(insertion_of "$line")" = 100 ] \
+        || fail "insertion 150 did not clamp to 100%: $line"
+    say "bigreactors insertion $K_CONTROLLER 50"
+    ctl wait 6
+    line=$(status $K_CONTROLLER)
+    echo "  back at insertion 50: $line"
+    [ "$(insertion_of "$line")" = 50 ] \
+        || fail "insertion did not return to 50%: $line"
+fi
+ctl container $K_PORT bigreactors:yellorium_ingot 4 >/dev/null
+ctl wait 8
+line=$(status $K_CONTROLLER)
+echo "  fuelled: $line"
+[ "$(fuel_of "$line")" = 4000 ] || fail "the phase-K tank did not take 4,000 mB: $line"
+click_from "$((KX0 - 1)).5" 101 "$KZ0.5" $K_CONTROLLER west
+line=$(status $K_CONTROLLER)
+echo "  switched on: $line"
+[ "$(active_of "$line")" = true ] || fail "the phase-K reactor did not switch on: $line"
+
+echo "  -- insertion 50: warm to steady state, then measure a 100-tick window"
+ctl wait 300
+line=$(status $K_CONTROLLER)
+tap_line=$(status $K_TAP)
+k_total0=$(( $(energy_of "$line" || echo 0) + $(energy_of "$tap_line" || echo 0) ))
+k_fuel0=$(fuel_of "$line")
+k_t0=$(field "$tap_line" "t=")
+echo "  t=$k_t0: $k_total0 FE total, fuel $k_fuel0 mB: $line"
+ctl wait 100
+line=$(status $K_CONTROLLER)
+tap_line=$(status $K_TAP)
+k_total1=$(( $(energy_of "$line" || echo 0) + $(energy_of "$tap_line" || echo 0) ))
+k_dt=$(( $(field "$tap_line" "t=") - k_t0 ))
+k_rate=$(awk -v a="$k_total0" -v b="$k_total1" -v d="$k_dt" 'BEGIN { printf "%.2f", (d > 0 ? (b - a) / d : 0) }')
+k_used=$((k_fuel0 - $(fuel_of "$line")))
+echo "  $k_dt ticks: $k_total0 -> $k_total1 FE, $k_rate FE/t at insertion 50 (predicted 90.3, retracted 126.8); fuel $k_fuel0 -> $(fuel_of "$line") mB ($k_used in window)"
+echo "  $line"
+k_lo=85
+k_hi=96
+if [ "${SELFTEST:-}" = "insertion" ]; then
+    echo "  SELFTEST=insertion: expecting the retracted rate (this must fail)"
+    k_lo=123
+    k_hi=131
+fi
+awk -v rate="$k_rate" -v lo="$k_lo" -v hi="$k_hi" 'BEGIN { exit !(rate > lo && rate < hi) }' \
+    || fail "insertion 50 made $k_rate FE/t, not the predicted ~90.3 FE/t: $line"
+awk -v used="$k_used" -v d="$k_dt" 'BEGIN { r = (d > 0 ? used / d : 0); exit !(r >= 0.005 && r <= 0.025) }' \
+    || fail "insertion 50 burned $k_used mB in $k_dt ticks, not the halved ~0.014 mB/t: $line"
+awk -v heat="$(heat_of "$line")" 'BEGIN { exit !(heat > 290 && heat < 330) }' \
+    || fail "insertion 50 reactor heat is $(heat_of "$line"), not the predicted ~309: $line"
+echo "  insertion 50 steady: $k_rate FE/t, $k_used mB in $k_dt ticks, heat $(heat_of "$line")"
+
+echo "  -- insertion 100: no fuel use while the stored heat radiates away"
+say "bigreactors insertion $K_CONTROLLER 100"
+ctl wait 6
+line=$(status $K_CONTROLLER)
+echo "  at insertion 100: $line"
+if [ "$have_insertion" = 1 ]; then
+    [ "$(insertion_of "$line")" = 100 ] \
+        || fail "insertion 100 did not take: $line"
+fi
+k_fuel100=$(fuel_of "$line")
+k_waste100=$(waste_of "$line")
+k_total100=$(( $(energy_of "$line" || echo 0) + $(energy_of "$(status $K_TAP)" || echo 0) ))
+ctl wait 200
+line=$(status $K_CONTROLLER)
+echo "  after 200 ticks at 100%: $line"
+[ "$(fuel_of "$line")" = "$k_fuel100" ] \
+    || fail "insertion 100 burned fuel ($k_fuel100 -> $(fuel_of "$line") mB): $line"
+[ "$(waste_of "$line")" = "$k_waste100" ] \
+    || fail "insertion 100 made waste ($k_waste100 -> $(waste_of "$line")): $line"
+k_total200=$(( $(energy_of "$line" || echo 0) + $(energy_of "$(status $K_TAP)" || echo 0) ))
+[ "$k_total200" -gt "$k_total100" ] \
+    || fail "stored heat did not radiate into FE at insertion 100 ($k_total100 -> $k_total200): $line"
+awk -v heat="$(heat_of "$line")" 'BEGIN { exit !(heat < 80) }' \
+    || fail "reactor heat at insertion 100 after 200 ticks is $(heat_of "$line"), not radiated below 80: $line"
+awk -v heat="$(fuel_heat_of "$line")" 'BEGIN { exit !(heat < 250) }' \
+    || fail "fuel heat at insertion 100 after 200 ticks is $(fuel_heat_of "$line"), not radiated below 250: $line"
+echo "  stored heat radiated: FE $k_total100 -> $k_total200, heat $(heat_of "$line"), fuel heat $(fuel_heat_of "$line"), fuel unchanged $k_fuel100 mB"
+# The FE tail decays: the next 100 ticks must make almost nothing.
+line=$(status $K_CONTROLLER)
+tap_line=$(status $K_TAP)
+k_total0=$(( $(energy_of "$line" || echo 0) + $(energy_of "$tap_line" || echo 0) ))
+k_t0=$(field "$tap_line" "t=")
+ctl wait 100
+line=$(status $K_CONTROLLER)
+tap_line=$(status $K_TAP)
+k_total1=$(( $(energy_of "$line" || echo 0) + $(energy_of "$tap_line" || echo 0) ))
+k_dt=$(( $(field "$tap_line" "t=") - k_t0 ))
+k_rate=$(awk -v a="$k_total0" -v b="$k_total1" -v d="$k_dt" 'BEGIN { printf "%.2f", (d > 0 ? (b - a) / d : 0) }')
+echo "  $k_dt ticks at 100%: $k_rate FE/t (decayed tail, not 126.8): $line"
+awk -v rate="$k_rate" 'BEGIN { exit !(rate >= 0 && rate < 10) }' \
+    || fail "insertion 100 still made $k_rate FE/t after 300 ticks: $line"
+awk -v heat="$(heat_of "$line")" 'BEGIN { exit !(heat < 50) }' \
+    || fail "reactor heat at insertion 100 after 300 ticks is $(heat_of "$line"), not below 50: $line"
+
+echo "  -- insertion 0: the retracted rate reproduces exactly"
+say "bigreactors insertion $K_CONTROLLER 0"
+ctl wait 6
+line=$(status $K_CONTROLLER)
+echo "  at insertion 0: $line"
+if [ "$have_insertion" = 1 ]; then
+    [ "$(insertion_of "$line")" = 0 ] \
+        || fail "insertion 0 did not take: $line"
+fi
+ctl wait 200
+line=$(status $K_CONTROLLER)
+tap_line=$(status $K_TAP)
+k_total0=$(( $(energy_of "$line" || echo 0) + $(energy_of "$tap_line" || echo 0) ))
+k_fuel0=$(fuel_of "$line")
+k_t0=$(field "$tap_line" "t=")
+echo "  rewarmed t=$k_t0: $k_total0 FE total, fuel $k_fuel0 mB: $line"
+ctl wait 100
+line=$(status $K_CONTROLLER)
+tap_line=$(status $K_TAP)
+k_total1=$(( $(energy_of "$line" || echo 0) + $(energy_of "$tap_line" || echo 0) ))
+k_dt=$(( $(field "$tap_line" "t=") - k_t0 ))
+k_rate=$(awk -v a="$k_total0" -v b="$k_total1" -v d="$k_dt" 'BEGIN { printf "%.2f", (d > 0 ? (b - a) / d : 0) }')
+k_used=$((k_fuel0 - $(fuel_of "$line")))
+echo "  $k_dt ticks: $k_rate FE/t at insertion 0 (upstream 126.8); fuel $k_fuel0 -> $(fuel_of "$line") mB ($k_used)"
+echo "  $line"
+awk -v rate="$k_rate" 'BEGIN { exit !(rate > 123 && rate < 130) }' \
+    || fail "insertion 0 made $k_rate FE/t, not the reproduced 126.8 FE/t: $line"
+awk -v used="$k_used" -v d="$k_dt" 'BEGIN { r = (d > 0 ? used / d : 0); exit !(r >= 0.02 && r <= 0.04) }' \
+    || fail "insertion 0 burned $k_used mB in $k_dt ticks, not ~0.028 mB/t: $line"
+awk -v heat="$(heat_of "$line")" 'BEGIN { exit !(heat > 410 && heat < 432) }' \
+    || fail "insertion 0 reactor heat is $(heat_of "$line"), not the upstream ~426: $line"
+echo "  insertion 0 reproduces 126.8 FE/t: $k_rate FE/t, heat $(heat_of "$line")"
+fi
+
+echo "PASS: every carried block and item is give-able and place-able, an unknown id is refused, all nine shaped recipes craft with their declared id and count and consume their ingredients (two wrong-ingredient controls stay empty), the four graphite cooking recipes produce graphite, every block drops itself, the 3x3x3 reactor forms and holds the upstream 126.8 FE/t and 0.028 mB/t with a working tap and a receive face, and a 3x3x3 energizer forms at 683212743470724 FE, refuses FE while off, charges from the reactor's tap when on, pushes its FE into the reactor through its output port, scales to 27x at 5x5x5, stops pushing when switched off, and keeps its readout across an unrelated break while a broken shell is re-proven, one energizer serves two adjacent reactors, and a tick that invalidates five machines runs only the budgeted four fresh scans while a status read outside a tick still scans, a tank with room for one ingot keeps the other three of a stack in the port, a machine rebuilt smaller leaves its detached old port inert while the new one still passes FE, a two-controller machine serves each port once a tick and none while off, a two-controller reactor simulates once at ~126.8 FE/t and ~0.028 mB/t read from both controllers, and insertion 50 steadies at the predicted ~90.3 FE/t with halved burn, 100 stops fuel use while stored heat radiates, and 0 reproduces 126.8 FE/t"
