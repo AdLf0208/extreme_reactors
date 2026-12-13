@@ -100,6 +100,17 @@
 #     The delivered 0.2.12 package fails here: its energizer charging-port
 #     id is unknown. SELFTEST=energizerport flips the rate to a finite
 #     250 FE/t expectation.
+#  Q  energizer status display (0.2.14): a 3x3x3 energizer with a status
+#     display in place of a casing block forms at one cell and the unchanged
+#     capacity (683212743470724 FE parsed, "status displays 1"); a reactor
+#     charging port in its shell and a status display in its interior are
+#     refused and restore. /bigreactors status on the display reads the
+#     master's exact energy/capacity/active: 0 FE before a charge from a
+#     reactor tap, and after the tap is cut and the energizer switched off
+#     exactly the controller's frozen values (parsed from both lines).
+#     The delivered 0.2.13 package fails here: its energizerstatus id is
+#     unknown. SELFTEST=energizerstatus expects the charged display to
+#     read 0 FE.
 #
 # SELFTEST=1 flips the reactor's trajectory assertion; NEGATIVE=1 flips the
 # energizer's capacity assertion; PEAK_NEGATIVE=1 expects one fresh scan past the
@@ -386,7 +397,7 @@ arena
 # is how the red proof against the delivered 0.2.4 package was taken, and how a single
 # phase is re-run while fixing it. A normal leg runs every phase.
 want() {
-    case " ${PHASES:-G H I J K L M N O P} " in
+    case " ${PHASES:-G H I J K L M N O P Q} " in
         *" $1 "*) return 0 ;;
         *) return 1 ;;
     esac
@@ -405,7 +416,7 @@ BLOCKS=(
     reinforced_reactorcontrolrod reinforced_reactorsolidaccessport reinforced_reactorpowertapfe_active
     basic_reactorglass reinforced_reactorglass
     basic_reactorchargingportfe reinforced_reactorchargingportfe
-    energizercasing energizercell energizercontroller
+    energizercasing energizercell energizercontroller energizerstatus
 )
 ITEMS=(yellorium_ingot graphite_ingot)
 i=0
@@ -871,14 +882,14 @@ echo "== E8: an unrelated break leaves a formed energizer's readout unchanged ==
 # stripped, because the clock moves between the two reads.
 line=$(status $EA_CONTROLLER)
 echo "  before: $line"
-before_formation=$(sed -E 's/, t=[0-9]+, scans=[0-9]+, visits=[0-9]+, charging ports [0-9]+$//' <<<"$line")
+before_formation=$(sed -E 's/, t=[0-9]+, scans=[0-9]+, visits=[0-9]+, charging ports [0-9]+, status displays [0-9]+$//' <<<"$line")
 # The floor two blocks north of the shell: outside the box and its one-block ring.
 end "setblock 100 100 -5 minecraft:air" >/dev/null
 ctl wait 20
 [ "$(block_name 100 100 -5)" = "minecraft:air" ] || fail "the unrelated block was not broken"
 line=$(status $EA_CONTROLLER)
 echo "  after an unrelated break: $line"
-after_formation=$(sed -E 's/, t=[0-9]+, scans=[0-9]+, visits=[0-9]+, charging ports [0-9]+$//' <<<"$line")
+after_formation=$(sed -E 's/, t=[0-9]+, scans=[0-9]+, visits=[0-9]+, charging ports [0-9]+, status displays [0-9]+$//' <<<"$line")
 [ "$after_formation" = "$before_formation" ] \
     || fail "an unrelated break changed the energizer's readout: '$before_formation' -> '$after_formation'"
 
@@ -2433,4 +2444,157 @@ else
 fi
 fi
 
-echo "PASS: every carried block and item is give-able and place-able, an unknown id is refused, all sixteen shaped recipes and the two shapeless glass-to-casing recycles craft with their declared id and count and consume their ingredients (two wrong-ingredient controls stay empty), the four graphite cooking recipes produce graphite, every block drops itself, the 3x3x3 reactor forms and holds the upstream 126.8 FE/t and 0.028 mB/t with a working tap and a receive face, and a 3x3x3 energizer forms at 683212743470724 FE, refuses FE while off, charges from the reactor's tap when on, pushes its FE into the reactor through its output port, scales to 27x at 5x5x5, stops pushing when switched off, and keeps its readout across an unrelated break while a broken shell is re-proven, one energizer serves two adjacent reactors, and a tick that invalidates five machines runs only the budgeted four fresh scans while a status read outside a tick still scans, a tank with room for one ingot keeps the other three of a stack in the port, a machine rebuilt smaller leaves its detached old port inert while the new one still passes FE, a two-controller machine serves each port once a tick and none while off, a two-controller reactor simulates once at ~126.8 FE/t and ~0.028 mB/t read from both controllers, insertion 50 steadies at the predicted ~90.3 FE/t with halved burn, 100 stops fuel use while stored heat radiates, 0 reproduces 126.8 FE/t, and solid moderators in the crossed cells move a 5x3x5 from the predicted air-only ~145.8 FE/t to the predicted iron ~295.4 FE/t at the same fuel burn, and the reinforced variant forms a 3x3x3 holding 810000 FE (30000 x 27 x 1.0) and steadies at the predicted ~158.5 FE/t with the same heats and burn, reactor glass panels in basic and reinforced shells form at 27 parts with unchanged capacities (216000 and 810000 FE) and the unchanged steady rates, wrong-variant glass and interior glass are refused with their exact unformed readouts, charging ports in basic and reinforced shells form at 27 parts with unchanged capacities (216000 and 810000 FE), wrong-variant charging ports are refused and restore, a stone in a charging port takes no FE and ejects to the output slot, and in the harness game a battery gains exactly 250 FE/t from a basic port and 25,000 FE/t from a reinforced port and ejects full to the output slot at exactly its capacity, an energizer with a charging port in its shell forms at 683212743470724 FE with the port counted as a part, a wrong-machine charging port and an interior charging port are refused and restore, a stone in the energizer charging port takes no FE and ejects to the output slot, and in the harness game a battery in an off energizer reads exactly 0 FE while one active tick at the uncapped gate rate fills and ejects it at exactly 600000 FE as the energizer buffer falls by exactly 600000 FE, while the basic 3x3x3 in the same run still makes 126.8 FE/t"
+# ---------------------------------------------------------------------------
+# Q. Energizer status display (0.2.14): shell part, exact status readout
+# ---------------------------------------------------------------------------
+if want Q; then
+echo "== Q: energizer status display (EnergizerPartType.StatusDisplay) =="
+QX0=141
+QZ0=-6
+Q_CONTROLLER="$((QX0 + 2)) $((Y0 + 1)) $((QZ0 + 1))"
+Q_STATUS="$((QX0 + 1)) $((Y0 + 1)) $QZ0"
+Q_CELL="$((QX0 + 1)) $((Y0 + 1)) $((QZ0 + 1))"
+Q_INPORT="$QX0 $((Y0 + 1)) $((QZ0 + 1))"
+build_energizer3 "$QX0" "$Y0" "$QZ0"
+place $Q_CONTROLLER bigreactors:energizercontroller
+place $Q_INPORT bigreactors:energizerpowerportfe
+place $Q_STATUS bigreactors:energizerstatus
+ctl wait 8
+line=$(status $Q_CONTROLLER)
+echo "  energizer: $line"
+case "$line" in
+    *"formed 3x3x3, 1 cells"*) ;;
+    *) fail "the energizer with a status display did not form: $line" ;;
+esac
+case "$line" in
+    *"status displays 1"*) ;;
+    *) fail "the energizer does not read one status display: $line" ;;
+esac
+[ "$(capacity_of "$line")" = 683212743470724 ] \
+    || fail "the energizer status-display capacity is $(capacity_of "$line"), not 683212743470724 (one cell, the display counts as a part): $line"
+echo "  capacity 683212743470724 FE (one cell), the status display counts as a part"
+dline=$(status $Q_STATUS)
+echo "  energizer status display: $dline"
+case "$dline" in
+    *"Energizer Status Display at ${Q_STATUS// /,}: 0/683212743470724 FE, active false"*) ;;
+    *) fail "the status display readout before the charge is wrong: $dline" ;;
+esac
+[ "$(energy_of "$dline")" = 0 ] \
+    || fail "the status display does not read 0 FE before the charge: $dline"
+[ "$(capacity_of "$dline")" = 683212743470724 ] \
+    || fail "the status display capacity is $(capacity_of "$dline"), not 683212743470724: $dline"
+[ "$(active_of "$dline")" = false ] \
+    || fail "the status display does not read active false before the charge: $dline"
+[ "$(energy_of "$line")" = 0 ] \
+    || fail "the controller does not agree on 0 FE before the charge: $line"
+echo "  before the charge: display and controller both read 0/683212743470724 FE, active false"
+
+echo "  -- a reactor charging port in the energizer shell is refused (wrong machine)"
+place $Q_STATUS bigreactors:basic_reactorchargingportfe
+ctl wait 8
+line=$(status $Q_CONTROLLER)
+echo "  after the wrong-machine swap: $line"
+case "$line" in
+    *"not formed (the shell has a hole in it)"*) ;;
+    *) fail "a reactor charging port formed the energizer shell (or refused differently): $line" ;;
+esac
+place $Q_STATUS bigreactors:energizerstatus
+ctl wait 8
+line=$(status $Q_CONTROLLER)
+echo "  after restoring the status display: $line"
+case "$line" in
+    *"formed 3x3x3, 1 cells"*) ;;
+    *) fail "the energizer with the status display did not form again after the restore: $line" ;;
+esac
+[ "$(capacity_of "$line")" = 683212743470724 ] \
+    || fail "the restored energizer capacity is $(capacity_of "$line"), not 683212743470724: $line"
+
+echo "  -- a status display in the interior is refused (cells only inside)"
+place $Q_CELL bigreactors:energizerstatus
+ctl wait 8
+line=$(status $Q_CONTROLLER)
+echo "  after the interior swap: $line"
+case "$line" in
+    *"not formed (the interior must be filled with energy cells)"*) ;;
+    *) fail "an interior status display formed (or refused differently): $line" ;;
+esac
+dline=$(status $Q_CELL)
+echo "  interior status display: $dline"
+case "$dline" in
+    *"Energizer Status Display at ${Q_CELL// /,}: not formed (the interior must be filled with energy cells)"*) ;;
+    *) fail "the interior display readout refused differently: $dline" ;;
+esac
+place $Q_CELL bigreactors:energizercell
+ctl wait 8
+line=$(status $Q_CONTROLLER)
+echo "  after restoring the cell: $line"
+case "$line" in
+    *"formed 3x3x3, 1 cells"*) ;;
+    *) fail "the energizer did not form again after the cell restore: $line" ;;
+esac
+
+echo "  -- charge it from a reactor tap, then freeze it and read both lines exactly"
+QRX0=138
+QR_CTRL="$QRX0 $((Y0 + 1)) $((QZ0 + 1))"
+QR_TAP="$((QRX0 + 2)) $((Y0 + 1)) $((QZ0 + 1))"
+QR_PORT="$((QRX0 + 1)) $((Y0 + 1)) $((QZ0 + 2))"
+QR_FUEL="$((QRX0 + 1)) $((Y0 + 1)) $((QZ0 + 1))"
+for y in "$Y0" $((Y0 + 1)) $((Y0 + 2)); do
+    fill_box "$QRX0" "$y" "$QZ0" "$((QRX0 + 2))" "$y" "$((QZ0 + 2))" bigreactors:basic_reactorcasing
+done
+place $QR_TAP bigreactors:basic_reactorpowertapfe_active
+place $QR_FUEL bigreactors:basic_reactorfuelrod
+place "$((QRX0 + 1))" $((Y0 + 2)) "$((QZ0 + 1))" bigreactors:basic_reactorcontrolrod
+place $QR_CTRL bigreactors:basic_reactorcontroller
+place $QR_PORT bigreactors:basic_reactorsolidaccessport
+ctl container $QR_PORT bigreactors:yellorium_ingot 4 >/dev/null
+ctl wait 8
+line=$(status $QR_CTRL)
+echo "  charger reactor fuelled: $line"
+[ "$(fuel_of "$line")" = 4000 ] || fail "the charger reactor tank did not take 4,000 mB: $line"
+click_from "$((QRX0 - 2)).5" 101 "$((QZ0 + 1)).5" $QR_CTRL west
+line=$(status $QR_CTRL)
+echo "  charger reactor switched on: $line"
+[ "$(active_of "$line")" = true ] || fail "the charger reactor did not switch on: $line"
+click_from "$((QX0 + 3)).5" 101 "$((QZ0 + 1)).5" $Q_CONTROLLER east
+line=$(status $Q_CONTROLLER)
+echo "  energizer switched on: $line"
+[ "$(active_of "$line")" = true ] || fail "the phase-Q energizer did not switch on: $line"
+q_e=0
+for _ in $(seq 1 16); do
+    ctl wait 100
+    dline=$(status $Q_STATUS)
+    q_e=$(energy_of "$dline" || echo 0)
+    echo "  charging up: status display reads $q_e FE"
+    [ -n "$q_e" ] && [ "$q_e" -ge 1000 ] && break
+done
+[ -n "$q_e" ] && [ "$q_e" -ge 1000 ] \
+    || fail "the status display never read a charge past 1000 FE (reads $q_e FE): $dline"
+echo "  cutting the tap at $QR_TAP; switching the energizer off"
+place $QR_TAP minecraft:stone
+click_from "$((QX0 + 3)).5" 101 "$((QZ0 + 1)).5" $Q_CONTROLLER east
+ctl wait 20
+dline=$(status $Q_STATUS)
+echo "  energizer status display (frozen): $dline"
+line=$(status $Q_CONTROLLER)
+echo "  energizer (frozen): $line"
+q_de=$(energy_of "$dline" || echo -1)
+q_dc=$(energy_of "$line" || echo -1)
+[ "$(capacity_of "$dline")" = 683212743470724 ] \
+    || fail "the frozen display capacity is $(capacity_of "$dline"), not 683212743470724: $dline"
+[ "$(capacity_of "$line")" = 683212743470724 ] \
+    || fail "the frozen controller capacity is $(capacity_of "$line"), not 683212743470724: $line"
+[ "$(active_of "$dline")" = false ] \
+    || fail "the frozen display does not read active false: $dline"
+[ "$q_dc" -gt 0 ] || fail "the energizer never charged (controller reads $q_dc FE): $line"
+q_expected=$q_dc
+if [ "${SELFTEST:-}" = "energizerstatus" ]; then
+    echo "  SELFTEST=energizerstatus: expecting the charged display to read 0 FE (this must fail)"
+    q_expected=0
+fi
+[ "$q_de" -eq "$q_expected" ] \
+    || fail "the status display reads $q_de FE, not the controller's frozen $q_dc FE: $dline / $line"
+echo "  after the charge, frozen: display $q_de/683212743470724 FE, active false - exactly the controller's $q_dc FE"
+fi
+
+echo "PASS: every carried block and item is give-able and place-able, an unknown id is refused, all sixteen shaped recipes and the two shapeless glass-to-casing recycles craft with their declared id and count and consume their ingredients (two wrong-ingredient controls stay empty), the four graphite cooking recipes produce graphite, every block drops itself, the 3x3x3 reactor forms and holds the upstream 126.8 FE/t and 0.028 mB/t with a working tap and a receive face, and a 3x3x3 energizer forms at 683212743470724 FE, refuses FE while off, charges from the reactor's tap when on, pushes its FE into the reactor through its output port, scales to 27x at 5x5x5, stops pushing when switched off, and keeps its readout across an unrelated break while a broken shell is re-proven, one energizer serves two adjacent reactors, and a tick that invalidates five machines runs only the budgeted four fresh scans while a status read outside a tick still scans, a tank with room for one ingot keeps the other three of a stack in the port, a machine rebuilt smaller leaves its detached old port inert while the new one still passes FE, a two-controller machine serves each port once a tick and none while off, a two-controller reactor simulates once at ~126.8 FE/t and ~0.028 mB/t read from both controllers, insertion 50 steadies at the predicted ~90.3 FE/t with halved burn, 100 stops fuel use while stored heat radiates, 0 reproduces 126.8 FE/t, and solid moderators in the crossed cells move a 5x3x5 from the predicted air-only ~145.8 FE/t to the predicted iron ~295.4 FE/t at the same fuel burn, and the reinforced variant forms a 3x3x3 holding 810000 FE (30000 x 27 x 1.0) and steadies at the predicted ~158.5 FE/t with the same heats and burn, reactor glass panels in basic and reinforced shells form at 27 parts with unchanged capacities (216000 and 810000 FE) and the unchanged steady rates, wrong-variant glass and interior glass are refused with their exact unformed readouts, charging ports in basic and reinforced shells form at 27 parts with unchanged capacities (216000 and 810000 FE), wrong-variant charging ports are refused and restore, a stone in a charging port takes no FE and ejects to the output slot, and in the harness game a battery gains exactly 250 FE/t from a basic port and 25,000 FE/t from a reinforced port and ejects full to the output slot at exactly its capacity, an energizer with a charging port in its shell forms at 683212743470724 FE with the port counted as a part, a wrong-machine charging port and an interior charging port are refused and restore, a stone in the energizer charging port takes no FE and ejects to the output slot, and in the harness game a battery in an off energizer reads exactly 0 FE while one active tick at the uncapped gate rate fills and ejects it at exactly 600000 FE as the energizer buffer falls by exactly 600000 FE, an energizer with a status display in its shell forms at 683212743470724 FE with status displays 1, a wrong-machine reactor part in its shell and a status display in its interior are refused and restore, and the display reads exactly 0/683212743470724 FE with active false before a charge and exactly the controller's frozen energy, capacity and active state after it, while the basic 3x3x3 in the same run still makes 126.8 FE/t"

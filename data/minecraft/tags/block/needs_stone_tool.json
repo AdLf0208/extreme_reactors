@@ -20,6 +20,7 @@
     "bigreactors:reinforced_reactorglass",
     "bigreactors:basic_reactorchargingportfe",
     "bigreactors:reinforced_reactorchargingportfe",
-    "bigreactors:energizerchargingportfe"
+    "bigreactors:energizerchargingportfe",
+    "bigreactors:energizerstatus"
   ]
 }

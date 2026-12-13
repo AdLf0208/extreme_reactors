@@ -76,6 +76,9 @@ const ENERGIZER_PORT: &str = "bigreactors:energizerpowerportfe";
 /// The energizer's item charger (`EnergizerPartType.ChargingPortFE`; the item
 /// id is `energizerchargingport_fe`, as the jar declares both).
 const ENERGIZER_CHARGE_PORT: &str = "bigreactors:energizerchargingportfe";
+/// The energizer's readout face (`EnergizerPartType.StatusDisplay`; the item
+/// id is `energizerstatus`, as the jar declares both).
+const ENERGIZER_STATUS: &str = "bigreactors:energizerstatus";
 
 /// A tap position queued for this tick's energy moves. A ticked block entity is out of the
 /// world, so its own tick cannot hand FE to a neighbour; `level_tick_post` can.
@@ -593,6 +596,7 @@ fn scan_energizer(
     let mut speaks_for = shape.controllers.clone();
     speaks_for.extend_from_slice(&shape.ports);
     speaks_for.extend_from_slice(&shape.charging_ports);
+    speaks_for.extend_from_slice(&shape.status_displays);
     Ok((EnergizerFormed { design, shape }, min, max, speaks_for))
 }
 
@@ -673,6 +677,14 @@ impl Hooks for Mod {
             .blocks(&[ENERGIZER_CHARGE_PORT])
             .build();
         r.block_entity_part(&energizer_charging_kind, ChargingPortPart)
+            .expect("a block entity type this mod declares takes its own part");
+        // The status display's block entity is a plain part (`EnergizerStatusDisplayEntity`):
+        // no slots, no capability and no tick - the status command reads the master.
+        let energizer_status_kind = r
+            .block_entity_type(ENERGIZER_STATUS)
+            .blocks(&[ENERGIZER_STATUS])
+            .build();
+        r.block_entity_part(&energizer_status_kind, EnergizerStatusPart)
             .expect("a block entity type this mod declares takes its own part");
         r.block_capability(&ENERGY, &energizer_port, |_host, at, _state, entity| {
             entity.map(|_| Box::new(PortEnergy { at }) as Box<dyn EnergyHandler>)
@@ -1140,6 +1152,9 @@ impl BlockEntityPart for ChargingPortPart {
 struct EnergizerControllerPart;
 /// The energizer's FE face (`EnergizerPowerPortEntity`).
 struct EnergizerPortPart;
+/// The energizer's readout face (`EnergizerStatusDisplayEntity`): a plain
+/// shell part; the status command reads the master through it.
+struct EnergizerStatusPart;
 
 #[mod_api::horizon_part]
 impl BlockPart for EnergizerControllerPart {}
@@ -1172,6 +1187,22 @@ impl BlockPart for EnergizerPortPart {}
 impl BlockEntityPart for EnergizerPortPart {
     /// The port only holds its direction and the controller it belongs to; the controller
     /// reads and writes the machine's buffer through the capability.
+    fn block_entity(
+        &self,
+        _level: LevelSide,
+        _event: &mut BlockEntityEvent<'_>,
+    ) -> Option<Compound> {
+        Some(Compound::new())
+    }
+}
+
+#[mod_api::horizon_part]
+impl BlockPart for EnergizerStatusPart {}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for EnergizerStatusPart {
+    /// The display holds no state of its own; the machine's buffer lives in
+    /// its master controller, as upstream's one assembled multiblock does.
     fn block_entity(
         &self,
         _level: LevelSide,
@@ -1507,12 +1538,13 @@ fn machine_at(host: &dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> Result<M
 }
 
 /// Whether the current formation speaks for `pos`: it is one of the machine's
-/// controllers, one of its power ports or one of its charging ports. Nothing a port
+/// controllers, power ports, charging ports or status displays. Nothing a port
 /// remembers about a controller it used to belong to is evidence.
 fn in_formation(shape: &EnergizerShape, pos: [i32; 3]) -> bool {
     shape.controllers.contains(&pos)
         || shape.contains_port(pos)
         || shape.contains_charging_port(pos)
+        || shape.contains_status_display(pos)
 }
 
 // ---------------------------------------------------------------------------
@@ -1646,6 +1678,7 @@ fn energizer_part_of(name: &str) -> Option<EnergizerPart> {
         ENERGIZER_CONTROLLER => EnergizerPart::Controller,
         ENERGIZER_PORT => EnergizerPart::PowerPort,
         ENERGIZER_CHARGE_PORT => EnergizerPart::ChargingPort,
+        ENERGIZER_STATUS => EnergizerPart::StatusDisplay,
         _ => return None,
     })
 }
@@ -2189,7 +2222,7 @@ fn status_text(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
                     let visits =
                         level_key(host, level).map_or(0, |key| visits_of(key, machine.master));
                     format!(
-                        "Energizer at {},{},{}: formed {}x{}x{}, {} cells, {}/{} FE, active {}, t={}, scans={}, visits={}, charging ports {}",
+                        "Energizer at {},{},{}: formed {}x{}x{}, {} cells, {}/{} FE, active {}, t={}, scans={}, visits={}, charging ports {}, status displays {}",
                         pos[0],
                         pos[1],
                         pos[2],
@@ -2203,7 +2236,8 @@ fn status_text(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
                         time,
                         scans,
                         visits,
-                        machine.formed.shape.charging_ports.len()
+                        machine.formed.shape.charging_ports.len(),
+                        machine.formed.shape.status_displays.len()
                     )
                 }
                 Err(reason) => format!(
@@ -2251,6 +2285,29 @@ fn status_text(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
                 ),
             }
         }
+        ENERGIZER_STATUS => match machine_at(host, level, pos) {
+            Ok(machine) => {
+                let controller = host
+                    .block_entity(level, machine.master)
+                    .and_then(|entity| entity.data(host))
+                    .unwrap_or_default();
+                let energizer = energizer_state(&controller);
+                format!(
+                    "Energizer Status Display at {},{},{}: {}/{} FE, active {}, t={}",
+                    pos[0],
+                    pos[1],
+                    pos[2],
+                    energizer.energy,
+                    machine.formed.design.capacity(),
+                    energizer.active,
+                    time
+                )
+            }
+            Err(reason) => format!(
+                "Energizer Status Display at {},{},{}: not formed ({reason}), t={}",
+                pos[0], pos[1], pos[2], time
+            ),
+        },
         ENERGIZER_CELL | ENERGIZER_CASING => match energizer_read_scan(host, level, pos) {
             Ok(formed) => format!(
                 "Energizer part at {},{},{}: formed {}x{}x{}, {} cells, t={}",
@@ -2796,6 +2853,24 @@ mod tests {
     }
 
     #[test]
+    fn the_energizer_status_display_is_an_energizer_part_only() {
+        assert_eq!(
+            energizer_part_of(ENERGIZER_STATUS),
+            Some(EnergizerPart::StatusDisplay)
+        );
+        assert_eq!(
+            part_of(ENERGIZER_STATUS),
+            None,
+            "the energizer status display is not a reactor part"
+        );
+        assert_eq!(
+            energizer_part_of(CHARGE_PORT),
+            None,
+            "a reactor charging port is not an energizer part (wrong-machine shell reads as a hole)"
+        );
+    }
+
+    #[test]
     fn a_stored_energizer_reads_back() {
         let mut nbt = Compound::new();
         let mut energizer = Energizer::new();
@@ -2970,6 +3045,7 @@ mod tests {
             controllers: vec![[0, 2, 2]],
             ports: vec![[4, 2, 2]],
             charging_ports: Vec::new(),
+            status_displays: Vec::new(),
         }
     }
 
@@ -2994,6 +3070,7 @@ mod tests {
             controllers: vec![[0, 2, 2]],
             ports: vec![[2, 2, 2]],
             charging_ports: Vec::new(),
+            status_displays: Vec::new(),
         };
         assert_eq!(small.master_controller(), big.master_controller());
         assert!(

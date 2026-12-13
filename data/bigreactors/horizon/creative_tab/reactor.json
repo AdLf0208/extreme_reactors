@@ -23,6 +23,7 @@
     "bigreactors:energizercontroller",
     "bigreactors:energizerpowerport_fe",
     "bigreactors:energizerchargingport_fe",
+    "bigreactors:energizerstatus",
     "bigreactors:yellorium_ingot",
     "bigreactors:graphite_ingot"
   ]

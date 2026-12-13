@@ -14,10 +14,10 @@ One flat **`.hmod`** (`bigreactors.hmod`), the SDK format of 2026-11-18: content
 code in one package, so nothing else has to be installed.
 
 ```text
-horizon-mod.toml     the only manifest: id, version 0.2.13, api 0.2, the [native] pins
+horizon-mod.toml     the only manifest: id, version 0.2.14, api 0.2, the [native] pins
 Cargo.toml           one crate; the only dependency is horizon-mod-api from .horizon/sdk/
 src/lib.rs           the one #[mod_api::horizon_mod] impl Hooks (glue and Parts)
-src/runtime.rs       the pure reactor and energizer logic, 91 tests
+src/runtime.rs       the pure reactor and energizer logic, 94 tests
 assets/bigreactors/  carried blockstates, models, textures, item definitions and lang
 data/bigreactors/    carried block/item declarations, loot, recipes, a creative tab
 data/c/              the c:ingots/yellorium and c:ingots/graphite item tags
@@ -89,7 +89,14 @@ LICENSE, LICENSE-NOTICE.md, icon.png
   spends only what the item took, and ejects a full item to the output slot. A
   charging port in the interior or a reactor charging port in the shell refuses
   the formation.
-- Carried content: the twenty-one blocks with their own models and textures, yellorium
+- **Energizer status display**: `energizerstatus` is a shell part of the
+  energizer with no slots, energy capability or tick of its own (upstream's
+  part is an empty block entity and the jar carries no dedicated model or
+  recipe for it, so it reuses the casing model upstream falls back to).
+  `/bigreactors status` on the display reads the machine master's exact
+  energy, capacity and active state; a status display in the interior or a
+  reactor part in its shell refuses the formation.
+- Carried content: the twenty-two blocks with their own models and textures, yellorium
   and graphite ingots, sixteen shaped block recipes plus two shapeless glass
   recycles, graphite smelting/blasting from
   coal/charcoal, loot tables, the vanilla `minecraft:mineable/pickaxe` and

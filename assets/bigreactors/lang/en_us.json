@@ -24,5 +24,7 @@
   "block.bigreactors.basic_reactorchargingportfe": "Reactor Forge Energy Charging Port (Basic)",
   "block.bigreactors.reinforced_reactorchargingportfe": "Reactor Forge Energy Charging Port (Reinforced)",
   "block.bigreactors.energizerchargingportfe": "Energizer FE Charging Port",
-  "item.bigreactors.energizerchargingport_fe": "Energizer FE Charging Port"
+  "item.bigreactors.energizerchargingport_fe": "Energizer FE Charging Port",
+  "block.bigreactors.energizerstatus": "Energizer Status Display",
+  "item.bigreactors.energizerstatus": "Energizer Status Display"
 }

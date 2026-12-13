@@ -2156,19 +2156,170 @@ tap then cut so the buffer can only fall):
 
 Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-review,rust-port
 
+## Energizer status display — 0.2.14 (2026-12-13)
+
+Gate first (`ports/_shared/evidence/bigreactors/energizerstatus/gate-energizerstatus.log`,
+PASS; shallow clones of tags `1.21.1-2.4.9` `df6d68c` (the jar's own tag) and
+`1.21.1-2.4.27` `f6cc6514` cited then deleted, the part being identical in both):
+`Content.java:470-471` (2.4.27) registers `energizerstatus` as
+`EnergizerPartType.StatusDisplay` with the `GenericDeviceBlock` factory
+(`EnergizerPartType.java:48`), its item at `Content.java:726` under the same id,
+and its block entity type at `Content.java:1219-1220`.
+`EnergizerStatusDisplayEntity.java:24-30` is an empty subclass of
+`AbstractEnergizerEntity`: no tick, no menu/container, no energy capability and
+no readout code of its own. Shell rules: `isPartCompatible`
+(`MultiBlockEnergizer.java:205-208`) admits it as an `AbstractEnergizerEntity`;
+`AbstractEnergizerEntity.java:90-104` (`isGoodForPosition`) refuses frame and
+interior positions and allows face positions (only `EnergizerCasingEntity:42-44`
+also allows the frame); the frame/top/bottom/side validators (`:338-356`) and
+the cells-only interior (`:358-375`) apply as for every energizer part;
+`onPartAdded` (`:212-221`) joins only charging/power ports to the output list,
+so a display is never distributed energy; capacity stays per-block by interior
+volume (`:240-257`, one variant `INSTANCE`, 26-part minimum). The jar carries
+no blockstate, model or recipe for this block and no creative-tab entry: the
+energizer model builder (`EnergizerModelBuilder.build()`) has no status entry
+and falls back to the casing model (`setFallbackModelData`), and grep finds no
+status readout or render code anywhere in either tag. **Pin surfaces
+(11cd443), per part:** the beacon content template, `block_entity_type` plus an
+idle `block_entity_part` (the power port's pattern, minus its capability), the
+shell scan's `block_at` read with `energizer_part_of`, and the
+`/bigreactors status` path with `machine_at` current-formation membership -
+all present; no container or energy surface is needed because upstream's part
+has neither. Nothing is `blocked(...)` for the readout minimum.
+
+| Before (0.2.13) | Now (0.2.14) |
+|---|---|
+| no status display; `energizer_part_of` returned `None` for its id | `EnergizerPart::StatusDisplay` in runtime (`EnergizerShape.status_displays`, counted in shell parts; `contains_status_display`) and the id in the glue (`energizer_part_of`, idle BE part, formation-cache `speaks_for` and `in_formation` membership); status reads the display (`Energizer Status Display at …: <energy>/<capacity> FE, active <bool>, t=…`, or the not-formed reason) and the energizer line gains `status displays N` |
+| 21 carried blocks, 16 shaped recipes | 22 blocks (the status display on the beacon template with the already-carried jar `casing_00_single` model upstream falls back to, loot dropping `energizerstatus`, lang, tab, pickaxe tags), still 16 shaped recipes (the jar carries no status recipe, so none is invented; the block is give-able) |
+
+Tests, written first and watched red (`sdk-test-red.log`, TEST_EXIT:101 - 8
+errors: no `EnergizerPart::StatusDisplay`, no `status_displays`/
+`contains_status_display`, no `ENERGIZER_STATUS`):
+`an_energizer_with_a_status_display_in_its_shell_keeps_the_book_capacity`
+(26 parts, one cell, `status_displays [1,2,1]`, capacity 683212743470724);
+`a_status_display_in_the_energizer_interior_is_refused`
+(`InteriorIsNotEmpty`); glue
+`the_energizer_status_display_is_an_energizer_part_only` (energizer part yes,
+reactor part no, a reactor charging port is not an energizer part).
+**94 tests** in all.
+
+### In-game proof (phase Q, `--offscreen`, launcher builds; no screenshot taken, no visual claim)
+
+Shipped game (`native-11cd443-56b5242e1ce1`, full A-Q run `e2e-default.log`,
+Q-only `e2e-Q.log`, final-package Q `e2e-Q-final.log`):
+
+```
+  energizer: Energizer at 143,102,-5: formed 3x3x3, 1 cells, 0/683212743470724 FE, active false, t=15270, scans=4, visits=0, charging ports 0, status displays 1
+  capacity 683212743470724 FE (one cell), the status display counts as a part
+  energizer status display: Energizer Status Display at 142,102,-6: 0/683212743470724 FE, active false, t=15282
+  before the charge: display and controller both read 0/683212743470724 FE, active false
+  after the wrong-machine swap: Energizer at 143,102,-5: not formed (the shell has a hole in it), active false, t=15312, scans=4, visits=0
+  after restoring the status display: Energizer at 143,102,-5: formed 3x3x3, 1 cells, 0/683212743470724 FE, active false, t=15342, scans=4, visits=0, charging ports 0, status displays 1
+  after the interior swap: Energizer at 143,102,-5: not formed (the interior must be filled with energy cells), active false, t=15372, scans=4, visits=0
+  interior status display: Energizer Status Display at 142,102,-5: not formed (the interior must be filled with energy cells), t=15384
+  charging up: status display reads 21092 FE
+  energizer status display (frozen): Energizer Status Display at 142,102,-6: 22360/683212743470724 FE, active false, t=15808
+  energizer (frozen): Energizer at 143,102,-5: formed 3x3x3, 1 cells, 22360/683212743470724 FE, active false, t=15820, scans=0, visits=0, charging ports 0, status displays 1
+  after the charge, frozen: display 22360/683212743470724 FE, active false - exactly the controller's 22360 FE
+```
+
+- **Exact before/after, parsed from the display's own line**: before the charge
+  both lines read **0/683212743470724 FE, active false**; while charging the
+  display moves (21,092 FE in the full run); with the tap cut and the energizer
+  switched off the buffer is frozen and the display reads **exactly the
+  controller's 22360 FE** (18,178 in the Q-only leg, 17,798 in the
+  final-package leg) at the unchanged capacity and `active false`. A display
+  reading its own empty block entity would read 0, so the frozen equality is
+  the discriminating leg.
+- **Refusals, parsed and exact**: a reactor charging port in the shell reads
+  `not formed (the shell has a hole in it)`; a status display in the interior
+  reads `not formed (the interior must be filled with energy cells)` on both
+  the controller and the display line; each restore re-forms at capacity
+  683212743470724 with `status displays 1`.
+- **Counterfactuals, each `FAIL` + `EXIT:1`**: `SELFTEST=energizerstatus`
+  expects the charged display to read 0 FE and the real **17418 FE** fails it
+  (`e2e-Q-selftest.log`); the **delivered 0.2.13 package** (game
+  `native-11cd443-638fb9fe4993` from the preserved
+  `bigreactors-0.2.13-delivered.hmod`, sha256 `744076ceb61e39d…41066d`) answers
+  `Unknown block type 'bigreactors:energizerstatus'` and fails placing the
+  display (`e2e-Q-0213-counterfactual.log`).
+- **Same run, earlier phases**: the default full leg is `PASS` + `EXIT:0`
+  (`e2e-default.log`, phases A-Q): 22 block/item ids give-able, 20 blocks place,
+  20 + 2 loot drops, D steady 129.9 FE/t over the window at heat 425.8, E8's
+  readout comparison still holds with the new field stripped, L iron moderators
+  295.11 FE/t, M reinforced 158.46 FE/t capacity 810000, N glass, O charging
+  ports, P energizer charging port - all holding in the same run as Q. Recorded
+  attempt: the first Q-only leg used the relative script path and died
+  `EXIT:127` before launch (`e2e-Q-attempt1-path.log`); the absolute path runs
+  green.
+
+### Coverage (this slice's families)
+
+| family | status |
+|---|---|
+| energizer status-display block (registration on the beacon template, casing-fallback model, loot, lang, tab, tags) | tested — phases A/C give/place/loot it (the item drops itself); Q forms from it |
+| status display counts as a shell part (capacity unchanged 683212743470724) | tested — runtime tests and phase Q (capacity parsed on every read) |
+| exact readout before/after a charge (energy/capacity/active parsed, frozen equality with the controller) | tested — phase Q above, exact to the FE in three legs |
+| wrong-machine part in the shell refused (no energizer variants exist) | tested — glue test; phase Q exact `not formed (the shell has a hole in it)`, restore re-forms |
+| status display in the interior refused | tested — runtime test; phase Q exact `InteriorIsNotEmpty` readout on both lines, restore re-forms |
+| status recipe | not carried — the jar carries none (recorded; the block is give-able) |
+| dedicated status model / rendered display face | deviation — upstream ships none (model-builder fallback is the casing); no visual claim, readout is the status command |
+| delivered 0.2.13 counterfactual (unknown status id) | tested — `FAIL` + `EXIT:1` (`e2e-Q-0213-counterfactual.log`) |
+| every earlier family (reactor, energizer, content, recipes, loot, budget, partial fuel, membership, master, insertion, moderators, reinforced, glass, reactor charging ports, energizer charging port) | tested — phases A-P in the same default run, `PASS` + `EXIT:0` |
+
+The slice-2 coverage row "energizer charging port, computer port, status
+display — not ported" is now closed for the charging port (0.2.13) and the
+status display (this slice); the computer port remains.
+
+### Deviations added by this slice
+
+- **Readout is the status command, not a rendered display.** Upstream's part
+  has no readout/render code and no dedicated model in either tag; the port's
+  `/bigreactors status` on the display is the harness/player view (the same
+  deviation every other part already carries), and the block reuses the
+  already-carried jar casing model upstream's model builder falls back to.
+- **Any exterior shell cell forms, frame corners included** (the 0.2.12
+  deviation, unchanged): upstream's `isGoodForPosition` refuses frame
+  positions for every non-casing energizer part, while this port's scan
+  accepts any shell cell. The interior refusal and wrong-machine hole are
+  retained, so a face-placed display (the proof geometry) behaves identically.
+- **No recipe.** The jar carries none for this block; inventing one would be
+  dead data of a new kind. The block is give-able like the energizer cell.
+- E8's readout strip gained the new `status displays` field (the 0.2.13
+  harness fix pattern); no assertion was weakened.
+
+### Ladder and package (0.2.14)
+
+| Step | Result |
+|---|---|
+| unit `cargo test --offline` | **94 passed, 0 failed** (`energizerstatus/sdk-test-clippy-fmt.log`, TEST_CLIPPY_FMT_EXIT:0; red `sdk-test-red.log` TEST_EXIT:101) |
+| clippy `-D warnings`, `cargo fmt --check` | exit 0, 0 warnings, clean (same log) |
+| package build x2 (final tree) | **144,762 B**, sha256 `da8c0ca4a28b28b0ad3732b4d6e4a47b50452441d580a0a12743ab6a14af487c`, 203 entries, `cmp` identical, no packed `Cargo.lock` (`sdk-build-final.log`) |
+| `cargo horizon-mod check` / `fits --build 11cd443...` | `bigreactors 0.2.14 (native-mod, format native-1/11cd4438.../e59da909..., for 26.3)`, `11cd443 made for`, exit 0 (`sdk-check-fits-final.log`) |
+| dialect | 44 recipe/loot files in the 26.3 dialect, exit 0 (`sdk-dialect-final.log`) |
+| `verify-sdk-package.py bigreactors` | **1/1**, runtime byte-identical inside the package (`verify-final.log`; its test-count line reads the older repin `sdk-test.log`, the 94-test log is `energizerstatus/sdk-test-clippy-fmt.log`) |
+| compiles | `BUILD_LOCAL` unset for test/clippy/fmt/build/check/fits (all forwarded; check/fits passed forwarded, no scoped local needed) |
+| in game (launcher builds `native-11cd443-56b5242e1ce1` shipped / `...-638fb9fe4993` delivered 0.2.13, `--offscreen`) | **PASS + EXIT:0** default A-Q (`e2e-default.log`), Q-only (`e2e-Q.log`), final-package Q (`e2e-Q-final.log`) |
+| counterfactuals | `SELFTEST=energizerstatus` -> 17418 FE vs the flipped 0 FE expectation, `FAIL` + `EXIT:1`; delivered 0.2.13 -> `Unknown block type 'bigreactors:energizerstatus'`, `FAIL` + `EXIT:1` |
+| e2e locality | forwarded e2e attempted first and failed (`forwarded-e2e-attempt.log`: the remote reaches the script but has no `GAME` forwarded, `EXIT:1` — the exact e2e step); scoped `BUILD_LOCAL=1` for the e2e legs only — the game is a local launcher export and the scenario is `--offscreen` |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
 ## Next slice
 
-**The energizer status display** (gap line: the slice-2 coverage row
-"energizer charging port, computer port, status display — not ported"; jar
-`Content.java` registers `energizerstatus` as
-`EnergizerPartType.StatusDisplay`). Fits the machines tier as the last small
-energizer shell family: gate first whether the display is an exterior shell
-part like the charging port (validators + `isPartCompatible`), what it reads
-(buffer/capacity/active from the master) and whether it needs a tick or a
-render-only readout. Red-first unit tests: a 3x3x3 energizer with a status
-display in its shell forms at one cell and the unchanged capacity, a display
-in the interior is refused, and its readout values follow the buffer. In-game
-proof: `/bigreactors status` on the display block reads the machine's exact
-energy/capacity/active parsed values before and after a charge, a
-wrong-machine display block refuses the shell, and the delivered 0.2.13
-package FAILs the display assertions (its id is unknown there).
+**The energizer computer port** (gap line: the slice-2 coverage row, now
+"computer port — not ported" after this slice; jar `Content.java` registers
+`energizercomputerport` as `EnergizerPartType.ComputerPort`, the last
+energizer shell family). Machines tier. Gate first: the upstream entity
+(`EnergizerComputerPortEntity`) is a CC:Tweaked peripheral, so check the pin
+11cd443 API for any computer/peripheral surface per part (a grep of the SDK
+mod-api surface at this pin finds no computer or peripheral trait - expect
+`blocked(computer-peripheral-surface)` audit-only, keeping 0.2.14 green, with
+the reactor computer port sharing the same gate). If the surface exists:
+carry the block as an energizer shell part (own model from the jar, loot, lang,
+tab, tags), red-first tests (3x3x3 forms at one cell and the unchanged
+capacity, interior refused, wrong-machine refused), and in game
+`/bigreactors status` on the computer port reads the machine's exact
+energy/capacity/active before and after a charge, a reactor part in its shell
+refuses and restores, and the delivered 0.2.14 package FAILs (its
+`energizercomputerport` id is unknown there).

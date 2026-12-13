@@ -1072,6 +1072,9 @@ pub enum EnergizerPart {
     /// The item charger face (`EnergizerPartType.ChargingPortFE`): a shell
     /// part on the master tick, like the reactor's charging port.
     ChargingPort,
+    /// The readout face (`EnergizerPartType.StatusDisplay`): a plain shell
+    /// part with no tick, container or capability of its own.
+    StatusDisplay,
 }
 
 /// Why a box is not an energizer. The text is what a player is told.
@@ -1113,6 +1116,8 @@ pub struct EnergizerShape {
     pub ports: Vec<[i32; 3]>,
     /// The shell's charging ports, served by the master tick's charge pass.
     pub charging_ports: Vec<[i32; 3]>,
+    /// The shell's status displays: plain parts that read the machine.
+    pub status_displays: Vec<[i32; 3]>,
 }
 
 impl EnergizerShape {
@@ -1142,6 +1147,13 @@ impl EnergizerShape {
     #[must_use]
     pub fn contains_charging_port(&self, pos: [i32; 3]) -> bool {
         self.charging_ports.contains(&pos)
+    }
+
+    /// Whether `pos` is a status display of *this* formation, by the same
+    /// membership rule as [`Self::contains_port`].
+    #[must_use]
+    pub fn contains_status_display(&self, pos: [i32; 3]) -> bool {
+        self.status_displays.contains(&pos)
     }
 }
 
@@ -1240,6 +1252,7 @@ pub fn check_energizer_shape(
     let mut controllers = Vec::new();
     let mut ports = Vec::new();
     let mut charging_ports = Vec::new();
+    let mut status_displays = Vec::new();
     for x in min[0]..=max[0] {
         for y in min[1]..=max[1] {
             for z in min[2]..=max[2] {
@@ -1274,6 +1287,10 @@ pub fn check_energizer_shape(
                             parts += 1;
                             charging_ports.push(pos);
                         }
+                        Some(EnergizerPart::StatusDisplay) => {
+                            parts += 1;
+                            status_displays.push(pos);
+                        }
                         Some(EnergizerPart::Casing) => parts += 1,
                     }
                 }
@@ -1295,6 +1312,7 @@ pub fn check_energizer_shape(
         controllers,
         ports,
         charging_ports,
+        status_displays,
     })
 }
 
@@ -2754,6 +2772,37 @@ mod tests {
     fn a_charging_port_in_the_energizer_interior_is_refused() {
         let mut cells = book_energizer();
         cells.insert([1, 1, 1], EnergizerPart::ChargingPort);
+        assert_eq!(
+            energizer_shape_of(&cells),
+            Err(EnergizerShapeError::InteriorIsNotEmpty)
+        );
+    }
+
+    /// Gate: the status display is connected exterior shell part
+    /// (`isPartCompatible`, a plain `AbstractEnergizerEntity` with no tick),
+    /// so a 3x3x3 with one in place of a casing block still holds 26 shell
+    /// parts, one cell, and the unchanged capacity.
+    #[test]
+    fn an_energizer_with_a_status_display_in_its_shell_keeps_the_book_capacity() {
+        let mut cells = book_energizer();
+        cells.insert([1, 2, 1], EnergizerPart::StatusDisplay);
+        let shape = energizer_shape_of(&cells).expect("the status-display shell forms");
+        assert_eq!(shape.parts, 26, "the status display counts as a shell part");
+        assert_eq!(shape.cells, 1);
+        assert_eq!(shape.status_displays, vec![[1, 2, 1]]);
+        assert!(shape.contains_status_display([1, 2, 1]));
+        assert!(!shape.contains_status_display([2, 1, 1]));
+        let design = EnergizerDesign::try_new([3, 3, 3], shape.parts, shape.cells)
+            .expect("the scanned shape is a design");
+        assert_eq!(design.capacity(), CAPACITY_PER_BLOCK);
+    }
+
+    /// Gate: the interior is cells only (`isBlockGoodForInterior`), so a
+    /// status display inside the shell refuses the formation.
+    #[test]
+    fn a_status_display_in_the_energizer_interior_is_refused() {
+        let mut cells = book_energizer();
+        cells.insert([1, 1, 1], EnergizerPart::StatusDisplay);
         assert_eq!(
             energizer_shape_of(&cells),
             Err(EnergizerShapeError::InteriorIsNotEmpty)
