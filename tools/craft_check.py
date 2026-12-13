@@ -310,6 +310,42 @@ def main():
         "bigreactors:reinforced_reactorpowertapfe_active", 1, "bigreactors:reinforced_reactorcasing",
     )
 
+    # --- the reactor glass (0.2.11): shaped GCG and the shapeless recycle --
+    check(
+        "basic reactor glass: 2 glass + 1 basic casing",
+        [("minecraft:glass", 2), ("bigreactors:basic_reactorcasing", 1)],
+        [
+            ("minecraft:glass", every(100, 102)),
+            ("bigreactors:basic_reactorcasing", every(101)),
+        ],
+        "bigreactors:basic_reactorglass", 1, "bigreactors:basic_reactorcasing",
+    )
+    check(
+        "reinforced reactor glass: 2 glass + 1 reinforced casing",
+        [("minecraft:glass", 2), ("bigreactors:reinforced_reactorcasing", 1)],
+        [
+            ("minecraft:glass", every(100, 102)),
+            ("bigreactors:reinforced_reactorcasing", every(101)),
+        ],
+        "bigreactors:reinforced_reactorglass", 1, "bigreactors:reinforced_reactorcasing",
+    )
+    check(
+        "basic glass recycles to a casing",
+        [("bigreactors:basic_reactorglass", 1)],
+        [
+            ("bigreactors:basic_reactorglass", every(104)),
+        ],
+        "bigreactors:basic_reactorcasing", 1, "bigreactors:basic_reactorglass",
+    )
+    check(
+        "reinforced glass recycles to a reinforced casing",
+        [("bigreactors:reinforced_reactorglass", 1)],
+        [
+            ("bigreactors:reinforced_reactorglass", every(104)),
+        ],
+        "bigreactors:reinforced_reactorcasing", 1, "bigreactors:reinforced_reactorglass",
+    )
+
     # --- controls: a wrong ingredient leaves the result empty -------------
     empty_control(
         "energizer casing with a stick where the gold block goes",
@@ -336,8 +372,9 @@ def main():
         for failure in failures:
             print(f"FAIL: {failure}", file=sys.stderr)
         raise SystemExit(1)
-    print("recipe PASS: all eleven carried shaped recipes craft with their declared id and count, "
-          "their ingredients are consumed, and both wrong-ingredient controls leave the result empty")
+    print("recipe PASS: all thirteen carried shaped recipes and the two shapeless glass recycles "
+          "craft with their declared id and count, their ingredients are consumed, "
+          "and both wrong-ingredient controls leave the result empty")
 
 
 if __name__ == "__main__":

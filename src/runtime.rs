@@ -577,6 +577,11 @@ impl Reactor {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
     Casing,
+    /// A shell window (`ReactorPartType.Glass`): an ordinary connected part
+    /// like casing for the parts count and capacity, but exterior-only (the
+    /// interior admits only moderator blocks upstream) and never a valid
+    /// fuel-assembly base (only `Casing` ends an assembly).
+    Glass,
     Controller,
     FuelRod,
     ControlRod,
@@ -595,6 +600,9 @@ pub struct Shape {
     pub control_rods: u32,
     pub ports: Vec<[i32; 3]>,
     pub taps: Vec<[i32; 3]>,
+    /// Every glass block of the shell (upstream has no list for them, but naming
+    /// them is how a test and the status readout can say a panel is present).
+    pub glass: Vec<[i32; 3]>,
     /// Every controller of the shell. A reactor may have several (the shell is
     /// made of them as readily as of casing); upstream still simulates the one
     /// assembled machine once, on its master.
@@ -766,6 +774,7 @@ pub fn check_shape_variant(
     let mut fuel_rods = Vec::new();
     let mut ports = Vec::new();
     let mut taps = Vec::new();
+    let mut glass = Vec::new();
     let mut controllers = Vec::new();
     let mut moderator_cells = 0u32;
     for x in min[0]..=max[0] {
@@ -800,6 +809,7 @@ pub fn check_shape_variant(
                     Some(Part::ControlRod) => control_rods.push(pos),
                     Some(Part::AccessPort) => ports.push(pos),
                     Some(Part::PowerTap) => taps.push(pos),
+                    Some(Part::Glass) => glass.push(pos),
                     Some(Part::Controller) => controllers.push(pos),
                     _ => {}
                 }
@@ -905,6 +915,7 @@ pub fn check_shape_variant(
         control_rods: control_rods.len() as u32,
         ports,
         taps,
+        glass,
         controllers,
         moderator_cells,
         moderation,
@@ -1509,6 +1520,108 @@ mod tests {
         let mut cells = big_reactor();
         cells.insert([1, 2, 2], Part::FuelRod);
         assert_eq!(shape_of(&cells), Err(ShapeError::LooseFuelRod));
+    }
+
+    #[test]
+    fn a_glass_shell_panel_counts_as_parts_and_keeps_the_casing_capacity() {
+        // Gate (evidence/bigreactors/glass/gate-glass.log): ReactorPartType.Glass
+        // is an ordinary connected part (Content.java:234-235), and the buffer is
+        // sized by getPartsCount() over every connected part
+        // (MultiblockReactor.java:834-838), so a glass panel in the shell keeps
+        // 27 parts, the 216,000 FE basic capacity and the 126.796188 FE/t steady
+        // state predicted before this slice.
+        let mut cells = book_reactor();
+        for x in 0..=2 {
+            cells.insert([x, 1, 2], Part::Glass);
+        }
+        let shape = shape_of(&cells).expect("a 3x3x3 with a glass side panel forms");
+        assert_eq!(shape.parts, 27, "26 shell blocks and the fuel rod");
+        assert_eq!(shape.glass, vec![[0, 1, 2], [1, 1, 2], [2, 1, 2]]);
+        let design = Design::try_new_variant(
+            [3, 3, 3],
+            shape.parts,
+            shape.fuel_rods,
+            shape.control_rods,
+            shape.moderation,
+            ReactorVariant::Basic,
+        )
+        .expect("the glass-panelled reactor designs");
+        assert_eq!(design.energy_capacity(), 216_000);
+        let mut reactor = Reactor::new();
+        reactor.insert_ingots(&design, 4);
+        reactor.toggle();
+        run(&mut reactor, &design, 300);
+        let before = reactor.energy;
+        run(&mut reactor, &design, 100);
+        let average = (reactor.energy - before) / 100.0;
+        assert!(
+            (average - 126.796_188).abs() < 0.05,
+            "glass shell averaged {average} FE/t, not the casing steady state"
+        );
+        assert_eq!((reactor.fuel, reactor.waste), (3_989, 11));
+    }
+
+    #[test]
+    fn reinforced_glass_counts_as_parts_and_keeps_the_reinforced_capacity() {
+        // The same gate for the reinforced variant: 30,000 x 27 x 1.0 = 810,000
+        // FE and the predicted reinforced steady state (158.495235 FE/t).
+        let mut cells = book_reactor();
+        for x in 0..=2 {
+            cells.insert([x, 1, 2], Part::Glass);
+        }
+        let cells = cells.clone();
+        let shape = check_shape_variant(
+            move |pos| cells.get(&pos).copied(),
+            |_| None,
+            [0, 1, 1],
+            ReactorVariant::Reinforced,
+        )
+        .expect("a reinforced 3x3x3 with a glass panel forms");
+        assert_eq!(shape.parts, 27);
+        assert_eq!(shape.glass.len(), 3);
+        let design = Design::try_new_variant(
+            [3, 3, 3],
+            shape.parts,
+            shape.fuel_rods,
+            shape.control_rods,
+            shape.moderation,
+            ReactorVariant::Reinforced,
+        )
+        .expect("the reinforced glass reactor designs");
+        assert_eq!(design.energy_capacity(), 810_000);
+        let mut reactor = Reactor::new();
+        reactor.insert_ingots(&design, 4);
+        reactor.toggle();
+        run(&mut reactor, &design, 300);
+        let before = reactor.energy;
+        run(&mut reactor, &design, 100);
+        let average = (reactor.energy - before) / 100.0;
+        assert!(
+            (average - 158.495_235).abs() < 0.05,
+            "reinforced glass averaged {average} FE/t, not the reinforced steady state"
+        );
+    }
+
+    #[test]
+    fn glass_in_the_interior_is_refused() {
+        // MultiblockReactor.isBlockGoodForInterior accepts only registered
+        // moderator blocks inside; a reactor glass part there is not one.
+        let mut cells = big_reactor();
+        cells.insert([1, 2, 1], Part::Glass);
+        assert_eq!(shape_of(&cells), Err(ShapeError::InsideIsNotEmpty));
+    }
+
+    #[test]
+    fn glass_as_the_fuel_assembly_base_is_refused() {
+        // MultiblockReactor.validateFuelAssembly: only a Casing part ends a fuel
+        // assembly (the part type is compared against Casing, glass included in
+        // the refusal), so glass under the fuel rod does not form.
+        let mut cells = book_reactor();
+        cells.insert([1, 0, 1], Part::Glass);
+        assert_eq!(
+            shape_of(&cells),
+            Err(ShapeError::AssemblyDoesNotEndOnCasing)
+        );
     }
 
     #[test]

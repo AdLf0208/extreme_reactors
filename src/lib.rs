@@ -30,6 +30,7 @@ use crate::runtime::{
 
 /// The six blocks of the slice (`ReactorPartType` in the jar's own registry).
 const CASING: &str = "bigreactors:basic_reactorcasing";
+const GLASS: &str = "bigreactors:basic_reactorglass";
 const CONTROLLER: &str = "bigreactors:basic_reactorcontroller";
 const FUEL_ROD: &str = "bigreactors:basic_reactorfuelrod";
 const CONTROL_ROD: &str = "bigreactors:basic_reactorcontrolrod";
@@ -37,6 +38,7 @@ const ACCESS_PORT: &str = "bigreactors:basic_reactorsolidaccessport";
 const POWER_TAP: &str = "bigreactors:basic_reactorpowertapfe_active";
 /// The reinforced variant's six blocks (`Content.java` region "reactor reinforced").
 const R_CASING: &str = "bigreactors:reinforced_reactorcasing";
+const R_GLASS: &str = "bigreactors:reinforced_reactorglass";
 const R_CONTROLLER: &str = "bigreactors:reinforced_reactorcontroller";
 const R_FUEL_ROD: &str = "bigreactors:reinforced_reactorfuelrod";
 const R_CONTROL_ROD: &str = "bigreactors:reinforced_reactorcontrolrod";
@@ -1477,6 +1479,7 @@ fn scan(
 fn part_of(name: &str) -> Option<Part> {
     Some(match name {
         CASING | R_CASING => Part::Casing,
+        GLASS | R_GLASS => Part::Glass,
         CONTROLLER | R_CONTROLLER => Part::Controller,
         FUEL_ROD | R_FUEL_ROD => Part::FuelRod,
         CONTROL_ROD | R_CONTROL_ROD => Part::ControlRod,
@@ -1489,12 +1492,11 @@ fn part_of(name: &str) -> Option<Part> {
 /// The variant a reactor block id belongs to, if it is a reactor part.
 fn variant_of(name: &str) -> Option<ReactorVariant> {
     Some(match name {
-        CASING | CONTROLLER | FUEL_ROD | CONTROL_ROD | ACCESS_PORT | POWER_TAP => {
+        CASING | GLASS | CONTROLLER | FUEL_ROD | CONTROL_ROD | ACCESS_PORT | POWER_TAP => {
             ReactorVariant::Basic
         }
-        R_CASING | R_CONTROLLER | R_FUEL_ROD | R_CONTROL_ROD | R_ACCESS_PORT | R_POWER_TAP => {
-            ReactorVariant::Reinforced
-        }
+        R_CASING | R_GLASS | R_CONTROLLER | R_FUEL_ROD | R_CONTROL_ROD | R_ACCESS_PORT
+        | R_POWER_TAP => ReactorVariant::Reinforced,
         _ => return None,
     })
 }
@@ -2071,10 +2073,35 @@ mod tests {
         assert_eq!(part_of(ACCESS_PORT), Some(Part::AccessPort));
         assert_eq!(part_of(POWER_TAP), Some(Part::PowerTap));
         assert_eq!(part_of("minecraft:iron_block"), None);
+        assert_eq!(part_of(GLASS), Some(Part::Glass));
+    }
+
+    #[test]
+    fn the_reactor_glass_is_a_shell_part_of_its_own_variant_only() {
+        // Content.java registers basic_reactorglass (Basic) and
+        // reinforced_reactorglass (Reinforced) with ReactorPartType.Glass, and
+        // upstream isPartCompatible refuses the other variant's parts: in the
+        // scan's reader wrong-variant glass reads as no part (a hole).
+        assert_eq!(part_of(R_GLASS), Some(Part::Glass));
+        assert_eq!(variant_of(GLASS), Some(ReactorVariant::Basic));
+        assert_eq!(variant_of(R_GLASS), Some(ReactorVariant::Reinforced));
         assert_eq!(
-            part_of("bigreactors:basic_reactorglass"),
+            part_of_variant(GLASS, ReactorVariant::Basic),
+            Some(Part::Glass)
+        );
+        assert_eq!(
+            part_of_variant(GLASS, ReactorVariant::Reinforced),
             None,
-            "the glass is not carried in slice 1"
+            "basic glass is not a part of a reinforced machine"
+        );
+        assert_eq!(
+            part_of_variant(R_GLASS, ReactorVariant::Reinforced),
+            Some(Part::Glass)
+        );
+        assert_eq!(
+            part_of_variant(R_GLASS, ReactorVariant::Basic),
+            None,
+            "reinforced glass is not a part of a basic machine"
         );
     }
 

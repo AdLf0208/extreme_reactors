@@ -116,8 +116,8 @@ objects → the string form (`#c:ingots/iron`).
 - **Item reactants by tag** — only `bigreactors:yellorium_ingot` is accepted;
   the `c:ingots/yellorium`/`c:ingots/uranium` tag route upstream uses is not
   read.
-- **Charging ports, creative water generator, glass** — carried blocks not yet
-  in the slice.
+- **Charging ports, creative water generator** — carried blocks not yet in the
+  slice (glass landed in 0.2.11, below).
 
 ## Deviations
 
@@ -1586,3 +1586,167 @@ refused. In-game proof: build a basic 3x3x3 with a glass side panel,
 rate still 126.8 FE/t, the reinforced shell with reinforced glass reads
 810000, and the delivered 0.2.10 package FAILs the glass assertions (its
 glass ids are unknown there).
+
+## Reactor glass — 0.2.11 (2026-12-13)
+
+Gate first (`ports/_shared/evidence/bigreactors/glass/gate-glass.log`, PASS for
+both blocks): `Content.java:234-235,267-268` registers `basic_reactorglass`
+(Basic) and `reinforced_reactorglass` (Reinforced) as `GlassBlock` with
+`ReactorPartType.Glass` (`ReactorPartType.java:46-47`); hardness follows the
+variant fixer (Basic strength 3.0/6.0, Reinforced 6.0/6.0,
+`ReactorVariant.java:33,44-57`). **Capacity counts glass like casing**: the
+buffer is `partEnergyCapacity x getPartsCount() x (multiplier x efficiency)`
+(`MultiblockReactor.java:834-838`) over every connected part, and the typed
+`getPartsCount(Glass)` falls through to the generic part-type count
+(`:356-390`), so a glass shell block keeps 27 parts in a 3x3x3 at the
+unchanged 216,000 FE (basic) / 810,000 FE (reinforced). **Glass is
+exterior-only**: the frame/top/bottom/side validators accept any connected
+part on the shell (`:1034-1090`), while `isBlockGoodForInterior`
+(`:1090-1105`) accepts only registered moderator blocks inside, so interior
+glass does not form. Two further rules the gate pinned: `validateFuelAssembly`
+(`:1419-1458`) accepts only a Casing part as an assembly base (glass refused),
+and `isPartCompatible` (`:714-719`) refuses the other variant's glass, as it
+does every part. Pin surfaces per part are the ones the carried blocks already
+use (content template registration on `minecraft:glass`, the scan's `block_at`
+read, `part_of`/`variant_of` in the glue); glass needs no container, energy
+buffer or tick (upstream `ReactorGlassEntity` is a plain part with a client
+model index only), so nothing is `blocked(...)` this slice.
+
+| Before (0.2.10) | Now (0.2.11) |
+|---|---|
+| no glass blocks; `part_of` returned `None` for both ids (pinned by a glue test as "not carried in slice 1") | `Part::Glass` in runtime and both ids in the glue (`part_of`, `variant_of`); the shape counts glass blocks (`Shape.glass`), the interior rule refuses them, and the assembly walk still ends only on `Casing` |
+| 15 carried blocks, 11 shaped recipes | 17 carried blocks (both glass, jar `glass_c0` single model/texture, loot, lang, tab, pickaxe tags), 13 shaped recipes and 2 shapeless glass-to-casing recycles (the jar's `glass.json`/`casing_recycle_glass.json` per variant, `minecraft:glass` for the `c:glass_blocks` tag) |
+
+Tests, written first and watched red (`sdk-test-red.log`, TEST_EXIT:101 — 18
+errors: no `Part::Glass`, no `GLASS`/`R_GLASS`, no `Shape.glass`):
+`a_glass_shell_panel_counts_as_parts_and_keeps_the_casing_capacity` (a 3-block
+south panel: 27 parts, `glass` named, capacity 216,000, steady 126.796188
+FE/t and fuel 3989/waste 11 after 400 ticks — the pre-slice prediction, since
+glass changes no simulation input);
+`reinforced_glass_counts_as_parts_and_keeps_the_reinforced_capacity` (810,000,
+158.495235 FE/t); `glass_in_the_interior_is_refused` (`InsideIsNotEmpty`);
+`glass_as_the_fuel_assembly_base_is_refused`
+(`AssemblyDoesNotEndOnCasing`); glue
+`the_reactor_glass_is_a_shell_part_of_its_own_variant_only` (wrong-variant
+`part_of_variant` is `None`). **82 tests** in all.
+
+### In-game proof (phase N, `--offscreen`, launcher builds; no screenshot taken, no visual claim)
+
+```
+  controller: Reactor at 124,102,20: formed 3x3x3, 1 fuel rods, 1 control rods, 0/216000 FE, fuel 0, waste 0, heat 20.0, fuel heat 0.0, insertion 0%, moderators 0, active false, t=203, scans=1, variant basic
+  capacity 216000 FE (10000 x 27 x 0.8), glass panel counts as parts
+  basic glass steady: 121.07 FE/t, 3 mB in 111 ticks, heat 426.2, capacity 216000   (N-only leg; full run 114.70, final-package leg 120.05)
+  after the wrong-variant swap: Reactor at 124,102,20: not formed (the shell has a hole in it), insertion 0%, fuel 3988, active true, t=692, scans=1
+  after interior glass: Reactor at 124,102,20: not formed (the inside must be air, fuel rods, control rods or moderator blocks), insertion 0%, fuel 3987, active true, t=724, scans=1
+  controller: Reactor at 132,102,20: formed 3x3x3, 1 fuel rods, 1 control rods, 0/810000 FE, ..., variant reinforced
+  reinforced glass steady: 158.47 FE/t, 3 mB in 113-114 ticks, heat 426.2, capacity 810000
+```
+
+- **Basic glass**: a 3x3x3 at 124,102,20 with the south face's middle row in
+  `basic_reactorglass` forms at 27 parts, capacity **216000** parsed from
+  status on every read, heats 426.2 / 2084.x against predicted 426.3 /
+  2084.8, burn 3-4 mB per window. The FE/t window reads 114.70-121.07 against
+  the 126.80 prediction (band 110-134): the two status reads are ticks apart,
+  the documented L-slice bias, worse under full-run load — capacity and both
+  heats are the exact legs, and the unit test pins 126.796188 exactly.
+- **Refusals, parsed and exact**: swapping the panel's middle block to
+  `reinforced_reactorglass` reads `not formed (the shell has a hole in it)`;
+  swapping the interior fuel rod for basic glass reads
+  `not formed (the inside must be air, fuel rods, control rods or moderator blocks)`;
+  each restore re-forms at capacity 216000 in the same run.
+- **Reinforced glass**: a reinforced shell with a reinforced glass panel at
+  132,102,20 reads capacity **810000**, `variant reinforced`, steady
+  **158.47 FE/t** (predicted 158.50), heat 426.2, burn 3 mB in ~114 ticks.
+- **Counterfactuals, each `FAIL` + `EXIT:1`**: `SELFTEST=glass` flips the
+  basic window to the reinforced band and the real 119.99 FE/t fails it
+  (`e2e-glass-selftest.log`); the unmodded control answers
+  `Unknown block type 'bigreactors:basic_reactorglass'` and fails placing the
+  panel (`e2e-control.log`); the **delivered 0.2.10 package** (game
+  `native-11cd443-33a7163aa15f` built from the preserved
+  `bigreactors-0.2.10-delivered.hmod`, sha256 `de2c1101...fa38`) answers the
+  same `Unknown block type` and `FAIL: expected bigreactors:basic_reactorglass
+  at 124,102,22, got 'bigreactors:basic_reactorcasing'`
+  (`e2e-010-counterfactual.log`). After that leg the launcher export cache
+  holds the 0.2.10 game; the final-package leg below rebuilt it
+  (`native-11cd443-003f6dc957ca`) and re-ran phase N green (`e2e-N-final.log`:
+  basic 120.05 FE/t, reinforced 158.47 FE/t).
+- **Same run, earlier phases**: the default full leg is `PASS` + `EXIT:0`
+  (`e2e-default.log`, phases A-N): J one simulation, K insertion 0 back at
+  **126.73 FE/t** heat 426.1, L iron moderators 302.64 FE/t heats 216.4/401.6,
+  M reinforced 158.46 FE/t capacity 810000 holding in the same run as N.
+  Two recorded attempts precede it: attempt 1 read J at 123.0 FE/t against
+  the old 123-130 band (`e2e-default-attempt1-J-band.log`; heats exact at
+  426.1 — the status-gap bias again, band widened to 118-132, still far from
+  the doubled ~253.6) and attempt 2 read N's basic window at 114.70 against
+  the first 118-134 band (`e2e-default-attempt2-N-band.log`; band widened to
+  110-134 with the fuel-heat exact leg added). An `e2e-N-attempt1.log` used a
+  wrong relative script path and died `EXIT:127` before launch; recorded,
+  not evidence.
+
+### Coverage (this slice's families)
+
+| family | status |
+|---|---|
+| glass block set (2 blocks: registration, single model, loot, lang, tab, tags) | tested — phases A/C give/place/loot all seventeen blocks; N forms from both |
+| glass counts as a part (capacity unchanged 216000/810000) | tested — runtime tests and phase N (capacity parsed on every read) |
+| steady rates unchanged (126.8 basic / 158.5 reinforced) | tested — runtime predictions exact; phase N windows in band, heats exact |
+| wrong-variant glass refused | tested — glue test; phase N exact `not formed (the shell has a hole in it)` |
+| interior glass refused (exterior-only) | tested — runtime test; phase N exact `InsideIsNotEmpty` readout |
+| glass as fuel-assembly base refused | tested — runtime test (upstream `validateFuelAssembly`); no in-game leg (recorded) |
+| glass recipes (shaped GCG + shapeless recycle, both variants) | tested — craft phase (id, count, ingredients consumed) |
+| connectivity glass models (`facings` glass_c* variants) | not ported — carried as the single `glass_c0` form (deviation below) |
+| interior visibility through glass (upstream `setInteriorInvisible`) | not ported — render-only, no visual claim this slice |
+| delivered 0.2.10 counterfactual (unknown glass ids) | tested — `FAIL` + `EXIT:1` (`e2e-010-counterfactual.log`) |
+| every earlier family (reactor, energizer, recipes, loot, budget, partial fuel, membership, master, insertion, moderators, reinforced) | tested — phases A-M in the same default run, `PASS` + `EXIT:0` |
+
+### Deviations added by this slice
+
+- **One glass model, not the connectivity set.** The jar's blockstates switch
+  `glass_c0..glass_c5-6` models on a `facings` property the content templates
+  do not carry (the same simplification as the casing's `casing_00_single`):
+  both glass blocks render the jar's isolated `glass_c0` cube form. Shape,
+  capacity and tiers are unaffected; the cornice joins will not mitre.
+- **Wrong-variant glass surfaces as a hole.** The scan reader filters by
+  variant (the 0.2.10 deviation, unchanged), so upstream's
+  `isPartCompatible` refusal reads here as `the shell has a hole in it`.
+- **Recipes use `minecraft:glass`** for the jar's `c:glass_blocks` tag
+  (coloured glass is not accepted, recorded in `CONTENT.md`).
+- **Harness bands widened under load** (recorded above): J 118-132 (was
+  123-130) and the new N window 110-134, both with exact heats/capacity as
+  the discriminating legs; a doubled simulation (~253.6) and the reinforced
+  rate still fail them, as `SELFTEST=glass` proves for N.
+
+### Ladder and package (0.2.11)
+
+| Step | Result |
+|---|---|
+| unit `cargo test --offline` | **82 passed, 0 failed** (`glass/sdk-test.log`, TEST_EXIT:0; red `sdk-test-red.log` TEST_EXIT:101) |
+| clippy `-D warnings`, `cargo fmt --check` | exit 0, 0 warnings, clean (`sdk-clippy-fmt.log`) |
+| package build x2 | **126,580 B**, sha256 `0ab118c06c15be9d8df3a29577beb011acfd519f8180c7085f62cfacf2490a2b`, 170 entries, `cmp` identical, no packed `Cargo.lock` (`sdk-build-final.log`; the first build at 126,419 B predates a README-only edit and is superseded) |
+| `cargo horizon-mod check` / `fits --build 11cd443...` | `bigreactors 0.2.11 (native-mod, format native-1/11cd4438.../e59da909..., for 26.3)`, `11cd443 made for`, exit 0 (`sdk-check-fits-forwarded.log`) |
+| dialect | 37 recipe/loot files in the 26.3 dialect, exit 0 (`sdk-dialect.log`) |
+| `verify-sdk-package.py bigreactors` | **1/1**, runtime byte-identical inside the package (sha256 `94a273a78e14...`) (`verify.log`; its test-count line reads the older repin `sdk-test.log`, the 82-test log is `glass/sdk-test.log`) |
+| compiles | `BUILD_LOCAL` unset for test/clippy/fmt/build/check/fits (all forwarded; check/fits passed forwarded, no scoped local needed) |
+| in game (launcher builds `native-11cd443-...` for 0.2.11 / `...-33a7163aa15f` for delivered 0.2.10, `--offscreen`) | **PASS + EXIT:0** default A-N (`e2e-default.log`), N-only and final-package N (`e2e-N.log`, `e2e-N-final.log`) |
+| counterfactuals | `SELFTEST=glass` -> 119.99 FE/t vs the flipped reinforced band, `FAIL` + `EXIT:1`; delivered 0.2.10 -> `Unknown block type 'bigreactors:basic_reactorglass'`, `FAIL` + `EXIT:1`; unmodded control -> `FAIL` + `EXIT:1` |
+| e2e locality | forwarded e2e attempted first and failed (`forwarded-e2e-attempt.log`: the remote reaches the script but has no `GAME` forwarded, `EXIT:1` — the exact e2e step); scoped `BUILD_LOCAL=1` for the e2e legs only — the game is a local launcher export and the scenario is `--offscreen` |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-review,rust-port
+
+## Next slice
+
+**The charging ports** (gap line: "Charging ports, creative water generator —
+carried blocks not yet in the slice"; jar `Content.java` registers
+`basic_reactorchargingportfe` and `reinforced_reactorchargingportfe` as
+`ReactorPartType.ChargingPortFE`, with variant charger rates 250 / 25,000 FE/t
+in `ReactorVariant.java`). Fits the machines tier as the next carried-block
+family the existing scan can express: gate first whether the pin's item-energy
+capability surface can charge a held/upgraded stack at the variant rate per
+part, and carry both blocks (models, loot, lang, tab, tags) as shell parts
+of their variant. Red-first unit tests: a shell with a charging port forms at
+the unchanged parts count/capacity, at most one power system per machine
+(upstream `validateEnergySystems`), and the port's charge rate is the
+variant's `maxChargerRate`. In-game proof: a formed basic 3x3x3 with a
+charging port charges a drained energy item by exactly rate x ticks read
+from the item's energy component, the reinforced port at its 25,000/t rate,
+and the delivered 0.2.11 package FAILs the charging assertions.

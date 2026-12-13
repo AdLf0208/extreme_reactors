@@ -14,10 +14,10 @@ One flat **`.hmod`** (`bigreactors.hmod`), the SDK format of 2026-11-18: content
 code in one package, so nothing else has to be installed.
 
 ```text
-horizon-mod.toml     the only manifest: id, version 0.2.10, api 0.2, the [native] pins
+horizon-mod.toml     the only manifest: id, version 0.2.11, api 0.2, the [native] pins
 Cargo.toml           one crate; the only dependency is horizon-mod-api from .horizon/sdk/
 src/lib.rs           the one #[mod_api::horizon_mod] impl Hooks (glue and Parts)
-src/runtime.rs       the pure reactor and energizer logic, 77 tests
+src/runtime.rs       the pure reactor and energizer logic, 82 tests
 assets/bigreactors/  carried blockstates, models, textures, item definitions and lang
 data/bigreactors/    carried block/item declarations, loot, recipes, a creative tab
 data/c/              the c:ingots/yellorium and c:ingots/graphite item tags
@@ -69,8 +69,14 @@ LICENSE, LICENSE-NOTICE.md, icon.png
   at most 32x48x32 (the config defaults). A reinforced 3×3×3 at 4,000 mB holds
   810,000 FE and steadies at about 158.5 FE/t; a mixed basic/reinforced shell does
   not form. Status prints `variant basic|reinforced`.
-- Carried content: the sixteen blocks with their own models and textures, yellorium
-  and graphite ingots, eleven block recipes, graphite smelting/blasting from
+- **Reactor glass**: `basic_reactorglass` and `reinforced_reactorglass` are shell
+  parts of their own variant — a glass panel in a 3x3x3 forms at the same 27 parts
+  and unchanged capacity (216,000 FE basic, 810,000 FE reinforced) at the same
+  steady rates. Glass is exterior-only: wrong-variant glass or glass inside the
+  shell refuses the formation, and only casing ends a fuel assembly.
+- Carried content: the eighteen blocks with their own models and textures, yellorium
+  and graphite ingots, thirteen shaped block recipes plus two shapeless glass
+  recycles, graphite smelting/blasting from
   coal/charcoal, loot tables, the vanilla `minecraft:mineable/pickaxe` and
   `minecraft:needs_stone_tool` tags, a creative tab and English names.
 
@@ -82,7 +88,7 @@ until then).
 ## What does not (see `notes.md` for the full gap list)
 
 - The **turbine**, **reprocessor** and **fluidizer** multiblocks; the reinforced
-  variant's glass, fluid ports, passive tap and port recipes (steel-gated);
+  variant's fluid ports, passive tap and port recipes (steel-gated);
   **fluids** (coolants, steam, active cooling);
   **ores/worldgen**; the energizer's charging and computer ports, and its cell
   recipe (it needs the ore chain's crystals).

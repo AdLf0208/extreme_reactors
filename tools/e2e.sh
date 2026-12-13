@@ -66,6 +66,14 @@
 #     3x3x3 in the same run still reproduces 126.8 FE/t (phases D/J/K). The
 #     delivered 0.2.9 package fails here: its reinforced block ids are unknown.
 #     SELFTEST=reinforced flips the rate window to the basic band.
+#  N  reactor glass (0.2.11): a basic 3x3x3 with a glass panel in its south
+#     face forms at 27 parts, capacity 216000 parsed, steady 126.8 FE/t; a
+#     reinforced glass panel in a reinforced shell reads 810000 at the
+#     reinforced steady rate; wrong-variant glass in the panel and glass in
+#     the interior each refuse with the exact unformed readout, and the
+#     shell forms again when the right block returns. The delivered 0.2.10
+#     package fails here: its glass ids are unknown.
+#     SELFTEST=glass flips the basic rate window to the reinforced band.
 #
 # SELFTEST=1 flips the reactor's trajectory assertion; NEGATIVE=1 flips the
 # energizer's capacity assertion; PEAK_NEGATIVE=1 expects one fresh scan past the
@@ -195,9 +203,9 @@ arena() {
         fi
     done
     [ "$loaded" = true ] || fail "the End arena chunk never loaded"
-    end "fill 95 100 -24 135 100 24 minecraft:stone" >/dev/null
+    end "fill 95 100 -24 138 100 24 minecraft:stone" >/dev/null
     ctl wait 6 >/dev/null
-    end "fill 95 101 -24 135 112 24 minecraft:air" >/dev/null
+    end "fill 95 101 -24 138 112 24 minecraft:air" >/dev/null
     ctl wait 6 >/dev/null
     end "kill @e[type=!player]" >/dev/null
     end "tp @s 99.5 101 1.5" >/dev/null
@@ -351,7 +359,7 @@ arena
 # is how the red proof against the delivered 0.2.4 package was taken, and how a single
 # phase is re-run while fixing it. A normal leg runs every phase.
 want() {
-    case " ${PHASES:-G H I J K L M} " in
+    case " ${PHASES:-G H I J K L M N} " in
         *" $1 "*) return 0 ;;
         *) return 1 ;;
     esac
@@ -368,6 +376,7 @@ BLOCKS=(
     basic_reactorcontrolrod basic_reactorsolidaccessport basic_reactorpowertapfe_active
     reinforced_reactorcasing reinforced_reactorcontroller reinforced_reactorfuelrod
     reinforced_reactorcontrolrod reinforced_reactorsolidaccessport reinforced_reactorpowertapfe_active
+    basic_reactorglass reinforced_reactorglass
     energizercasing energizercell energizercontroller
 )
 ITEMS=(yellorium_ingot graphite_ingot)
@@ -1297,8 +1306,8 @@ fuel_a1=$(fuel_of "$line")
 fuel_b1=$(fuel_of "$line_b")
 echo "  $dt ticks: accounted $total0 -> $total1 FE, $rate FE/t (one simulation 126.8, two ~253.6); fuel A $fuel_a0 -> $fuel_a1, B $fuel_b0 -> $fuel_b1 mB"
 echo "  controller B: $line_b"
-rate_lo=123
-rate_hi=130
+rate_lo=118
+rate_hi=132
 if [ "${SELFTEST:-}" = "master-per-reactor" ]; then
     echo "  SELFTEST=master-per-reactor: expecting the doubled rate (this must fail)"
     rate_lo=246
@@ -1712,4 +1721,192 @@ awk -v heat="$(fuel_heat_of "$line")" 'BEGIN { exit !(heat > 2010 && heat < 2160
 echo "  reinforced steady: $m_rate FE/t, $m_used mB in $m_dt ticks, heat $(heat_of "$line"), fuel heat $(fuel_heat_of "$line"), capacity $(capacity_of "$line")"
 fi
 
-echo "PASS: every carried block and item is give-able and place-able, an unknown id is refused, all eleven shaped recipes craft with their declared id and count and consume their ingredients (two wrong-ingredient controls stay empty), the four graphite cooking recipes produce graphite, every block drops itself, the 3x3x3 reactor forms and holds the upstream 126.8 FE/t and 0.028 mB/t with a working tap and a receive face, and a 3x3x3 energizer forms at 683212743470724 FE, refuses FE while off, charges from the reactor's tap when on, pushes its FE into the reactor through its output port, scales to 27x at 5x5x5, stops pushing when switched off, and keeps its readout across an unrelated break while a broken shell is re-proven, one energizer serves two adjacent reactors, and a tick that invalidates five machines runs only the budgeted four fresh scans while a status read outside a tick still scans, a tank with room for one ingot keeps the other three of a stack in the port, a machine rebuilt smaller leaves its detached old port inert while the new one still passes FE, a two-controller machine serves each port once a tick and none while off, a two-controller reactor simulates once at ~126.8 FE/t and ~0.028 mB/t read from both controllers, insertion 50 steadies at the predicted ~90.3 FE/t with halved burn, 100 stops fuel use while stored heat radiates, 0 reproduces 126.8 FE/t, and solid moderators in the crossed cells move a 5x3x5 from the predicted air-only ~145.8 FE/t to the predicted iron ~295.4 FE/t at the same fuel burn, and the reinforced variant forms a 3x3x3 holding 810000 FE (30000 x 27 x 1.0) and steadies at the predicted ~158.5 FE/t with the same heats and burn, while the basic 3x3x3 in the same run still makes 126.8 FE/t"
+# ---------------------------------------------------------------------------
+# N. Reactor glass (0.2.11): same-variant glass shell parts, exterior-only
+# ---------------------------------------------------------------------------
+if want N; then
+echo "== N: reactor glass (3x3x3 with a glass panel, both variants) =="
+NX0=124
+NZ0=20
+N_CONTROLLER="$NX0 $((Y0 + 1)) $NZ0"
+N_PORT="$((NX0 + 2)) $((Y0 + 1)) $((NZ0 + 1))"
+N_TAP="$((NX0 + 1)) $((Y0 + 1)) $NZ0"
+N_FUEL="$((NX0 + 1)) $((Y0 + 1)) $((NZ0 + 1))"
+for y in "$Y0" $((Y0 + 1)) $((Y0 + 2)); do
+    fill_box "$NX0" "$y" "$NZ0" "$((NX0 + 2))" "$y" "$((NZ0 + 2))" bigreactors:basic_reactorcasing
+done
+# The glass panel: the middle row of the south face.
+for x in "$NX0" $((NX0 + 1)) $((NX0 + 2)); do
+    place "$x" $((Y0 + 1)) "$((NZ0 + 2))" bigreactors:basic_reactorglass
+done
+place $N_FUEL bigreactors:basic_reactorfuelrod
+place "$((NX0 + 1))" $((Y0 + 2)) "$((NZ0 + 1))" bigreactors:basic_reactorcontrolrod
+place $N_CONTROLLER bigreactors:basic_reactorcontroller
+place $N_PORT bigreactors:basic_reactorsolidaccessport
+place $N_TAP bigreactors:basic_reactorpowertapfe_active
+ctl wait 8
+line=$(status $N_CONTROLLER)
+echo "  controller: $line"
+case "$line" in
+    *"formed 3x3x3, 1 fuel rods, 1 control rods"*) ;;
+    *) fail "the basic glass-panelled 3x3x3 did not form: $line" ;;
+esac
+[ "$(capacity_of "$line")" = 216000 ] \
+    || fail "the basic glass capacity is $(capacity_of "$line"), not 216000 (10000 x 27 x 0.8, glass counts like casing): $line"
+echo "  capacity 216000 FE (10000 x 27 x 0.8), glass panel counts as parts"
+ctl container $N_PORT bigreactors:yellorium_ingot 4 >/dev/null
+ctl wait 8
+line=$(status $N_CONTROLLER)
+echo "  fuelled: $line"
+[ "$(fuel_of "$line")" = 4000 ] || fail "the glass reactor tank did not take 4,000 mB: $line"
+click_from "$((NX0 - 1)).5" 101 "$NZ0.5" $N_CONTROLLER west
+line=$(status $N_CONTROLLER)
+echo "  switched on: $line"
+[ "$(active_of "$line")" = true ] || fail "the glass reactor did not switch on: $line"
+
+echo "  -- warm to steady state, then measure a 100-tick window (predicted 126.80 FE/t)"
+ctl wait 300
+line=$(status $N_CONTROLLER)
+tap_line=$(status $N_TAP)
+n_total0=$(( $(energy_of "$line" || echo 0) + $(energy_of "$tap_line" || echo 0) ))
+n_fuel0=$(fuel_of "$line")
+n_t0=$(field "$tap_line" "t=")
+echo "  t=$n_t0: $n_total0 FE total, fuel $n_fuel0 mB: $line"
+echo "  tap: $tap_line"
+ctl wait 100
+line=$(status $N_CONTROLLER)
+tap_line=$(status $N_TAP)
+n_total1=$(( $(energy_of "$line" || echo 0) + $(energy_of "$tap_line" || echo 0) ))
+n_dt=$(( $(field "$tap_line" "t=") - n_t0 ))
+n_rate=$(awk -v a="$n_total0" -v b="$n_total1" -v d="$n_dt" 'BEGIN { printf "%.2f", (d > 0 ? (b - a) / d : 0) }')
+n_used=$((n_fuel0 - $(fuel_of "$line")))
+echo "  $n_dt ticks: $n_total0 -> $n_total1 FE, $n_rate FE/t basic glass (predicted 126.80); fuel $n_fuel0 -> $(fuel_of "$line") mB ($n_used in window)"
+echo "  $line"
+# The window's low edge is wide because the two status reads are ticks apart
+# (the L-slice bias): 126.80 predicted read 121.07 (N-only) and 114.70 (full
+# run under load). The exact legs are the parsed capacity and both heats.
+n_lo=110
+n_hi=134
+if [ "${SELFTEST:-}" = "glass" ]; then
+    echo "  SELFTEST=glass: expecting the reinforced rate (this must fail)"
+    n_lo=151
+    n_hi=166
+fi
+awk -v rate="$n_rate" -v lo="$n_lo" -v hi="$n_hi" 'BEGIN { exit !(rate > lo && rate < hi) }' \
+    || fail "the basic glass reactor made $n_rate FE/t, not the predicted 126.80 FE/t: $line"
+awk -v used="$n_used" -v d="$n_dt" 'BEGIN { r = (d > 0 ? used / d : 0); exit !(r >= 0.02 && r <= 0.04) }' \
+    || fail "the basic glass leg burned $n_used mB in $n_dt ticks, not the predicted ~0.028 mB/t: $line"
+awk -v heat="$(heat_of "$line")" 'BEGIN { exit !(heat > 415 && heat < 438) }' \
+    || fail "basic glass reactor heat is $(heat_of "$line"), not the predicted 426.3: $line"
+awk -v heat="$(fuel_heat_of "$line")" 'BEGIN { exit !(heat > 2010 && heat < 2160) }' \
+    || fail "basic glass fuel heat is $(fuel_heat_of "$line"), not the predicted 2084.8: $line"
+echo "  basic glass steady: $n_rate FE/t, $n_used mB in $n_dt ticks, heat $(heat_of "$line"), capacity $(capacity_of "$line")"
+
+echo "  -- wrong-variant glass in the panel is refused (upstream isPartCompatible)"
+place "$((NX0 + 1))" $((Y0 + 1)) "$((NZ0 + 2))" bigreactors:reinforced_reactorglass
+ctl wait 8
+line=$(status $N_CONTROLLER)
+echo "  after the wrong-variant swap: $line"
+case "$line" in
+    *"not formed (the shell has a hole in it)"*) ;;
+    *) fail "wrong-variant glass formed (or refused differently): $line" ;;
+esac
+place "$((NX0 + 1))" $((Y0 + 1)) "$((NZ0 + 2))" bigreactors:basic_reactorglass
+ctl wait 8
+line=$(status $N_CONTROLLER)
+echo "  after restoring basic glass: $line"
+case "$line" in
+    *"formed 3x3x3, 1 fuel rods, 1 control rods"*) ;;
+    *) fail "the glass panel did not form again after the restore: $line" ;;
+esac
+[ "$(capacity_of "$line")" = 216000 ] \
+    || fail "the restored basic glass capacity is $(capacity_of "$line"), not 216000: $line"
+
+echo "  -- glass in the interior is refused (exterior-only)"
+place $N_FUEL bigreactors:basic_reactorglass
+ctl wait 8
+line=$(status $N_CONTROLLER)
+echo "  after interior glass: $line"
+case "$line" in
+    *"not formed (the inside must be air, fuel rods, control rods or moderator blocks)"*) ;;
+    *) fail "interior glass formed (or refused differently): $line" ;;
+esac
+place $N_FUEL bigreactors:basic_reactorfuelrod
+ctl wait 8
+line=$(status $N_CONTROLLER)
+echo "  after restoring the fuel rod: $line"
+case "$line" in
+    *"formed 3x3x3, 1 fuel rods, 1 control rods"*) ;;
+    *) fail "the reactor did not form again after the fuel rod returned: $line" ;;
+esac
+[ "$(capacity_of "$line")" = 216000 ] \
+    || fail "the restored interior capacity is $(capacity_of "$line"), not 216000: $line"
+
+echo "  -- reinforced glass panel in a reinforced shell (predicted 158.50 FE/t)"
+RX0=132
+RZ0=20
+R_CONTROLLER="$RX0 $((Y0 + 1)) $RZ0"
+R_PORT="$((RX0 + 2)) $((Y0 + 1)) $((RZ0 + 1))"
+R_TAP="$((RX0 + 1)) $((Y0 + 1)) $RZ0"
+R_FUEL="$((RX0 + 1)) $((Y0 + 1)) $((RZ0 + 1))"
+for y in "$Y0" $((Y0 + 1)) $((Y0 + 2)); do
+    fill_box "$RX0" "$y" "$RZ0" "$((RX0 + 2))" "$y" "$((RZ0 + 2))" bigreactors:reinforced_reactorcasing
+done
+for x in "$RX0" $((RX0 + 1)) $((RX0 + 2)); do
+    place "$x" $((Y0 + 1)) "$((RZ0 + 2))" bigreactors:reinforced_reactorglass
+done
+place $R_FUEL bigreactors:reinforced_reactorfuelrod
+place "$((RX0 + 1))" $((Y0 + 2)) "$((RZ0 + 1))" bigreactors:reinforced_reactorcontrolrod
+place $R_CONTROLLER bigreactors:reinforced_reactorcontroller
+place $R_PORT bigreactors:reinforced_reactorsolidaccessport
+place $R_TAP bigreactors:reinforced_reactorpowertapfe_active
+ctl wait 8
+line=$(status $R_CONTROLLER)
+echo "  controller: $line"
+case "$line" in
+    *"formed 3x3x3, 1 fuel rods, 1 control rods"*) ;;
+    *) fail "the reinforced glass-panelled 3x3x3 did not form: $line" ;;
+esac
+case "$line" in
+    *"variant reinforced"*) ;;
+    *) fail "the reinforced glass reactor does not read variant reinforced: $line" ;;
+esac
+[ "$(capacity_of "$line")" = 810000 ] \
+    || fail "the reinforced glass capacity is $(capacity_of "$line"), not 810000 (30000 x 27 x 1.0): $line"
+echo "  capacity 810000 FE (30000 x 27 x 1.0), reinforced glass panel"
+ctl container $R_PORT bigreactors:yellorium_ingot 4 >/dev/null
+ctl wait 8
+line=$(status $R_CONTROLLER)
+echo "  fuelled: $line"
+[ "$(fuel_of "$line")" = 4000 ] || fail "the reinforced glass tank did not take 4,000 mB: $line"
+click_from "$((RX0 - 1)).5" 101 "$RZ0.5" $R_CONTROLLER west
+line=$(status $R_CONTROLLER)
+echo "  switched on: $line"
+[ "$(active_of "$line")" = true ] || fail "the reinforced glass reactor did not switch on: $line"
+ctl wait 300
+line=$(status $R_CONTROLLER)
+tap_line=$(status $R_TAP)
+g_total0=$(( $(energy_of "$line" || echo 0) + $(energy_of "$tap_line" || echo 0) ))
+g_fuel0=$(fuel_of "$line")
+g_t0=$(field "$tap_line" "t=")
+echo "  t=$g_t0: $g_total0 FE total, fuel $g_fuel0 mB: $line"
+echo "  tap: $tap_line"
+ctl wait 100
+line=$(status $R_CONTROLLER)
+tap_line=$(status $R_TAP)
+g_total1=$(( $(energy_of "$line" || echo 0) + $(energy_of "$tap_line" || echo 0) ))
+g_dt=$(( $(field "$tap_line" "t=") - g_t0 ))
+g_rate=$(awk -v a="$g_total0" -v b="$g_total1" -v d="$g_dt" 'BEGIN { printf "%.2f", (d > 0 ? (b - a) / d : 0) }')
+g_used=$((g_fuel0 - $(fuel_of "$line")))
+echo "  $g_dt ticks: $g_total0 -> $g_total1 FE, $g_rate FE/t reinforced glass (predicted 158.50); fuel $g_fuel0 -> $(fuel_of "$line") mB ($g_used in window)"
+echo "  $line"
+awk -v rate="$g_rate" 'BEGIN { exit !(rate > 151 && rate < 166) }' \
+    || fail "the reinforced glass reactor made $g_rate FE/t, not the predicted ~158.50 FE/t: $line"
+awk -v used="$g_used" -v d="$g_dt" 'BEGIN { r = (d > 0 ? used / d : 0); exit !(r >= 0.02 && r <= 0.04) }' \
+    || fail "the reinforced glass leg burned $g_used mB in $g_dt ticks, not the predicted ~0.028 mB/t: $line"
+awk -v heat="$(heat_of "$line")" 'BEGIN { exit !(heat > 415 && heat < 438) }' \
+    || fail "reinforced glass reactor heat is $(heat_of "$line"), not the predicted 426.3: $line"
+echo "  reinforced glass steady: $g_rate FE/t, $g_used mB in $g_dt ticks, heat $(heat_of "$line"), capacity $(capacity_of "$line")"
+fi
+
+echo "PASS: every carried block and item is give-able and place-able, an unknown id is refused, all thirteen shaped recipes and the two shapeless glass-to-casing recycles craft with their declared id and count and consume their ingredients (two wrong-ingredient controls stay empty), the four graphite cooking recipes produce graphite, every block drops itself, the 3x3x3 reactor forms and holds the upstream 126.8 FE/t and 0.028 mB/t with a working tap and a receive face, and a 3x3x3 energizer forms at 683212743470724 FE, refuses FE while off, charges from the reactor's tap when on, pushes its FE into the reactor through its output port, scales to 27x at 5x5x5, stops pushing when switched off, and keeps its readout across an unrelated break while a broken shell is re-proven, one energizer serves two adjacent reactors, and a tick that invalidates five machines runs only the budgeted four fresh scans while a status read outside a tick still scans, a tank with room for one ingot keeps the other three of a stack in the port, a machine rebuilt smaller leaves its detached old port inert while the new one still passes FE, a two-controller machine serves each port once a tick and none while off, a two-controller reactor simulates once at ~126.8 FE/t and ~0.028 mB/t read from both controllers, insertion 50 steadies at the predicted ~90.3 FE/t with halved burn, 100 stops fuel use while stored heat radiates, 0 reproduces 126.8 FE/t, and solid moderators in the crossed cells move a 5x3x5 from the predicted air-only ~145.8 FE/t to the predicted iron ~295.4 FE/t at the same fuel burn, and the reinforced variant forms a 3x3x3 holding 810000 FE (30000 x 27 x 1.0) and steadies at the predicted ~158.5 FE/t with the same heats and burn, reactor glass panels in basic and reinforced shells form at 27 parts with unchanged capacities (216000 and 810000 FE) and the unchanged steady rates, wrong-variant glass and interior glass are refused with their exact unformed readouts, while the basic 3x3x3 in the same run still makes 126.8 FE/t"

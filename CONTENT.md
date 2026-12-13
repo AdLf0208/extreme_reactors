@@ -83,8 +83,10 @@ expresses the same ingredients with direct item ids:
 - **Blockstates with properties** (the controller's on/off and facing, the
   access port's in/out, the fuel rod's `axis`): the slice keeps one state per
   block, so the state matrix those need is a gap.
-- **The glass, charging ports, redstone port, computer port, creative water
-  generator**, the reinforced variant, the turbine/reprocessor/fluidizer blocks,
-  the fluids and the ores: other slices.
+- **The charging ports, redstone port, computer port, creative water
+  generator**, the turbine/reprocessor/fluidizer blocks, the fluids and the
+  ores: other slices. (The reactor glass blocks were carried in 0.2.11 as
+  same-variant shell parts; their jar recipes use `minecraft:glass` for the
+  `c:glass_blocks` tag, per the table above.)
 - **The Patchouli guide book** (`assets/bigreactors/patchouli_books/`):
   Patchouli is not ported.

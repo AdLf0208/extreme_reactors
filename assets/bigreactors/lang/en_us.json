@@ -18,5 +18,7 @@
   "block.bigreactors.reinforced_reactorfuelrod": "Reactor Fuel Rod (Reinforced)",
   "block.bigreactors.reinforced_reactorcontrolrod": "Reactor Control Rod (Reinforced)",
   "block.bigreactors.reinforced_reactorsolidaccessport": "Reactor Solid Access Port (Reinforced)",
-  "block.bigreactors.reinforced_reactorpowertapfe_active": "Reactor Active Forge Energy Power Tap (Reinforced)"
+  "block.bigreactors.reinforced_reactorpowertapfe_active": "Reactor Active Forge Energy Power Tap (Reinforced)",
+  "block.bigreactors.basic_reactorglass": "Reactor Glass (Basic)",
+  "block.bigreactors.reinforced_reactorglass": "Reactor Glass (Reinforced)"
 }
