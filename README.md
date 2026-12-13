@@ -14,10 +14,10 @@ One flat **`.hmod`** (`bigreactors.hmod`), the SDK format of 2026-11-18: content
 code in one package, so nothing else has to be installed.
 
 ```text
-horizon-mod.toml     the only manifest: id, version 0.2.8, api 0.2, the [native] pins
+horizon-mod.toml     the only manifest: id, version 0.2.9, api 0.2, the [native] pins
 Cargo.toml           one crate; the only dependency is horizon-mod-api from .horizon/sdk/
 src/lib.rs           the one #[mod_api::horizon_mod] impl Hooks (glue and Parts)
-src/runtime.rs       the pure reactor and energizer logic, 38 tests
+src/runtime.rs       the pure reactor and energizer logic, 73 tests
 assets/bigreactors/  carried blockstates, models, textures, item definitions and lang
 data/bigreactors/    carried block/item declarations, loot, recipes, a creative tab
 data/c/              the c:ingots/yellorium and c:ingots/graphite item tags
@@ -59,6 +59,11 @@ LICENSE, LICENSE-NOTICE.md, icon.png
   fuel use both scale by (100 - insertion) / 100: at 50% the book's reactor
   steadies at about 90.3 FE/t burning half as much fuel, at 100% it burns
   nothing while its stored heat radiates away, at 0% it is the 126.8 FE/t above.
+- **Solid moderators**: a registered storage block inside the reactor (iron, gold, diamond,
+  emerald, copper or netherite block, ice, glass) moderates the radiation that crosses its cell
+  with the upstream constants for its tag — absorption, heat efficiency, moderation and heat
+  conductivity. A 5x3x5 with one rod and an iron-filled interior steadies near 296 FE/t where
+  the same reactor air-only makes about 146 FE/t; status counts the moderator cells.
 - Carried content: the ten blocks with their own models and textures, yellorium
   and graphite ingots, nine block recipes, graphite smelting/blasting from
   coal/charcoal, loot tables, the vanilla `minecraft:mineable/pickaxe` and
@@ -76,8 +81,9 @@ until then).
   **ores/worldgen**; the energizer's charging and computer ports, and its cell
   recipe (it needs the ore chain's crystals).
 - **Per-assembly insertion values** (one insertion for the whole reactor, as
-  upstream's set-all; differing values per assembly are a gap), **solid
-  moderators** (air only), **waste ejection**, every **GUI**, the guide book.
+  upstream's set-all; differing values per assembly are a gap), **fluid
+  moderators** and other mods' blocks in the moderator tags, **waste ejection**,
+  every **GUI**, the guide book.
 - The reactor's energy buffer lives in the controller and is exposed through the
   tap only; upstream exposes it on every part.
 

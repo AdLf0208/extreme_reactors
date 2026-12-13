@@ -1,6 +1,6 @@
 id = "bigreactors"
 name = "Extreme Reactors"
-version = "0.2.8"
+version = "0.2.9"
 description = """A port of Extreme Reactors for Horizon: the book's first reactor and the energizer.
 A 3x3x3 basic reactor of casing, one fuel rod under a control rod, a controller, a solid access
 port and an active FE power tap forms from the blocks themselves and runs the jar's own passive
@@ -11,8 +11,12 @@ simulates once, on its master controller (the lowest of them), however many cont
 capacity is the jar's per-block amount times the interior volume (a 3x3x3 holds 683,212,743,470,724
 FE) and whose port takes FE in or gives it out when the machine is on. Control-rod insertion is a
 command in this slice (bigreactors insertion at a controller, 0 to 100, every assembly together,
-scaling radiation and fuel use by (100 - insertion) / 100); the turbine, reprocessor, fluidizer,
-fluids, ores, the reinforced variant, solid moderators, waste ejection and the GUIs are not ported yet."""
+scaling radiation and fuel use by (100 - insertion) / 100). Solid moderators are read per crossed
+cell in the shape scan: a registered vanilla storage block (iron, gold, diamond, emerald, copper,
+netherite, ice, glass) inside the reactor contributes its upstream absorption, heat efficiency,
+moderation and heat conductivity, so a 5x3x5 with one rod and an iron-filled interior steadies near
+296 FE/t where the same reactor air-only makes about 148 FE/t. The turbine, reprocessor, fluidizer,
+fluids, ores, the reinforced variant, waste ejection and the GUIs are not ported yet."""
 authors = ["ZeroNoRyouki", "AdLf0208"]
 # A native mod: Rust in src/, compiled by the launcher against the game build [native] pins,
 # beside the data/ and assets/ of the same package. The id is the resource namespace and the

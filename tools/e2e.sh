@@ -50,6 +50,15 @@
 #     126.8 FE/t. The delivered 0.2.7 package (no insertion field, command
 #     ignored) fails the 50% rate assertion at ~126.8 FE/t, and
 #     SELFTEST=insertion flips the 50% window to the retracted rate.
+#  L  solid moderators (0.2.9): a 5x3x5 with one fuel rod (4,000 mB) — the
+#     smallest geometry whose radiation crosses interior moderator cells in
+#     all four directions (a 3x3x3 interior is the fuel rod alone) — measures
+#     the air-only rate first (predicted 145.80 FE/t), then the eight
+#     interior neighbours become iron blocks and the rate must hit the
+#     unit-test-predicted moderator values (~295.4 FE/t, same fuel burn).
+#     The delivered 0.2.8 package refuses the iron interior outright
+#     (InsideIsNotEmpty) and fails the moderator assertion;
+#     SELFTEST=moderators flips the iron window to the air rate.
 #
 # SELFTEST=1 flips the reactor's trajectory assertion; NEGATIVE=1 flips the
 # energizer's capacity assertion; PEAK_NEGATIVE=1 expects one fresh scan past the
@@ -299,6 +308,7 @@ fuel_of() { sed -nE 's/.* fuel ([0-9]+), waste .*/\1/p' <<<"$1"; }
 waste_of() { sed -nE 's/.* waste ([0-9]+), heat .*/\1/p' <<<"$1"; }
 active_of() { sed -nE 's/.* active (true|false), t=.*/\1/p' <<<"$1"; }
 insertion_of() { sed -nE 's/.* insertion ([0-9]+)%.*/\1/p' <<<"$1"; }
+moderators_of() { sed -nE 's/.* moderators ([0-9]+), active.*/\1/p' <<<"$1"; }
 heat_of() { sed -nE 's/.* heat ([0-9.]+), fuel heat.*/\1/p' <<<"$1"; }
 fuel_heat_of() { sed -nE 's/.* fuel heat ([0-9.]+), insertion.*/\1/p' <<<"$1"; }
 cells_of() { sed -nE 's/.* ([0-9]+) cells,.*/\1/p' <<<"$1"; }
@@ -334,7 +344,7 @@ arena
 # is how the red proof against the delivered 0.2.4 package was taken, and how a single
 # phase is re-run while fixing it. A normal leg runs every phase.
 want() {
-    case " ${PHASES:-G H I J K} " in
+    case " ${PHASES:-G H I J K L} " in
         *" $1 "*) return 0 ;;
         *) return 1 ;;
     esac
@@ -1480,4 +1490,138 @@ awk -v heat="$(heat_of "$line")" 'BEGIN { exit !(heat > 410 && heat < 432) }' \
 echo "  insertion 0 reproduces 126.8 FE/t: $k_rate FE/t, heat $(heat_of "$line")"
 fi
 
-echo "PASS: every carried block and item is give-able and place-able, an unknown id is refused, all nine shaped recipes craft with their declared id and count and consume their ingredients (two wrong-ingredient controls stay empty), the four graphite cooking recipes produce graphite, every block drops itself, the 3x3x3 reactor forms and holds the upstream 126.8 FE/t and 0.028 mB/t with a working tap and a receive face, and a 3x3x3 energizer forms at 683212743470724 FE, refuses FE while off, charges from the reactor's tap when on, pushes its FE into the reactor through its output port, scales to 27x at 5x5x5, stops pushing when switched off, and keeps its readout across an unrelated break while a broken shell is re-proven, one energizer serves two adjacent reactors, and a tick that invalidates five machines runs only the budgeted four fresh scans while a status read outside a tick still scans, a tank with room for one ingot keeps the other three of a stack in the port, a machine rebuilt smaller leaves its detached old port inert while the new one still passes FE, a two-controller machine serves each port once a tick and none while off, a two-controller reactor simulates once at ~126.8 FE/t and ~0.028 mB/t read from both controllers, and insertion 50 steadies at the predicted ~90.3 FE/t with halved burn, 100 stops fuel use while stored heat radiates, and 0 reproduces 126.8 FE/t"
+# ---------------------------------------------------------------------------
+# L. Solid moderators (0.2.9): crossed interior cells change the steady rate
+# ---------------------------------------------------------------------------
+if want L; then
+echo "== L: solid moderators in the crossed cells (5x3x5, one rod, 4,000 mB) =="
+LX0=110
+LZ0=18
+L_CONTROLLER="$LX0 $((Y0 + 1)) $((LZ0 + 2))"
+L_PORT="$((LX0 + 4)) $((Y0 + 1)) $((LZ0 + 2))"
+L_TAP="$((LX0 + 2)) $((Y0 + 1)) $LZ0"
+L_FUEL="$((LX0 + 2)) $((Y0 + 1)) $((LZ0 + 2))"
+for y in "$Y0" $((Y0 + 1)) $((Y0 + 2)); do
+    fill_box "$LX0" "$y" "$LZ0" "$((LX0 + 4))" "$y" "$((LZ0 + 4))" bigreactors:basic_reactorcasing
+done
+# The fill made the whole box solid; the 3x1x3 interior is air (the swap below
+# puts iron in eight of its nine cells).
+fill_box "$((LX0 + 1))" $((Y0 + 1)) "$((LZ0 + 1))" "$((LX0 + 3))" $((Y0 + 1)) "$((LZ0 + 3))" minecraft:air
+place $L_FUEL bigreactors:basic_reactorfuelrod
+place "$((LX0 + 2))" $((Y0 + 2)) "$((LZ0 + 2))" bigreactors:basic_reactorcontrolrod
+place $L_CONTROLLER bigreactors:basic_reactorcontroller
+place $L_PORT bigreactors:basic_reactorsolidaccessport
+place $L_TAP bigreactors:basic_reactorpowertapfe_active
+ctl wait 8
+line=$(status $L_CONTROLLER)
+echo "  controller: $line"
+case "$line" in
+    *"formed 5x3x5, 1 fuel rods, 1 control rods"*) ;;
+    *) fail "the phase-L reactor did not form: $line" ;;
+esac
+# A package with moderators reads 0 on an air interior. The delivered 0.2.8
+# status has no moderators field: note that and continue, so the leg reaches
+# the iron-swap assertion below and fails there (0.2.8 refuses the iron
+# interior outright) instead of at a missing field.
+l_mods=$(moderators_of "$line")
+have_moderators=1
+if [ -z "$l_mods" ]; then
+    have_moderators=0
+    echo "  no moderators field in status (a pre-moderator package); continuing to the swap assertion it must fail"
+elif [ "$l_mods" != 0 ]; then
+    fail "an air interior reads $l_mods moderators, not 0: $line"
+fi
+ctl container $L_PORT bigreactors:yellorium_ingot 4 >/dev/null
+ctl wait 8
+line=$(status $L_CONTROLLER)
+echo "  fuelled: $line"
+[ "$(fuel_of "$line")" = 4000 ] || fail "the phase-L tank did not take 4,000 mB: $line"
+click_from "$((LX0 - 1)).5" 101 "$((LZ0 + 2)).5" $L_CONTROLLER west
+line=$(status $L_CONTROLLER)
+echo "  switched on (air control): $line"
+[ "$(active_of "$line")" = true ] || fail "the phase-L reactor did not switch on: $line"
+
+echo "  -- air-only control: warm to steady state, then measure a 100-tick window"
+ctl wait 300
+line=$(status $L_CONTROLLER)
+tap_line=$(status $L_TAP)
+l_total0=$(( $(energy_of "$line" || echo 0) + $(energy_of "$tap_line" || echo 0) ))
+l_fuel0=$(fuel_of "$line")
+l_t0=$(field "$tap_line" "t=")
+echo "  t=$l_t0: $l_total0 FE total, fuel $l_fuel0 mB: $line"
+ctl wait 100
+line=$(status $L_CONTROLLER)
+tap_line=$(status $L_TAP)
+l_total1=$(( $(energy_of "$line" || echo 0) + $(energy_of "$tap_line" || echo 0) ))
+l_dt=$(( $(field "$tap_line" "t=") - l_t0 ))
+l_rate=$(awk -v a="$l_total0" -v b="$l_total1" -v d="$l_dt" 'BEGIN { printf "%.2f", (d > 0 ? (b - a) / d : 0) }')
+l_used=$((l_fuel0 - $(fuel_of "$line")))
+echo "  $l_dt ticks: $l_total0 -> $l_total1 FE, $l_rate FE/t air-only (predicted 145.80); fuel $l_fuel0 -> $(fuel_of "$line") mB ($l_used in window)"
+echo "  $line"
+awk -v rate="$l_rate" 'BEGIN { exit !(rate > 130 && rate < 160) }' \
+    || fail "the air-only 5x3x5 made $l_rate FE/t, not the predicted ~145.80 FE/t: $line"
+awk -v used="$l_used" -v d="$l_dt" 'BEGIN { r = (d > 0 ? used / d : 0); exit !(r >= 0.02 && r <= 0.04) }' \
+    || fail "the air-only leg burned $l_used mB in $l_dt ticks, not the predicted ~0.028 mB/t: $line"
+awk -v heat="$(heat_of "$line")" 'BEGIN { exit !(heat > 105 && heat < 130) }' \
+    || fail "air-only reactor heat is $(heat_of "$line"), not the predicted ~117: $line"
+awk -v heat="$(fuel_heat_of "$line")" 'BEGIN { exit !(heat > 1850 && heat < 2050) }' \
+    || fail "air-only fuel heat is $(fuel_heat_of "$line"), not the predicted ~1943: $line"
+echo "  air-only steady: $l_rate FE/t, $l_used mB in $l_dt ticks, heat $(heat_of "$line"), fuel heat $(fuel_heat_of "$line")"
+
+echo "  -- swap the eight crossed interior cells to iron blocks"
+for mx in $((LX0 + 1)) $((LX0 + 2)) $((LX0 + 3)); do
+    for mz in $((LZ0 + 1)) $((LZ0 + 2)) $((LZ0 + 3)); do
+        [ "$mx $mz" = "$((LX0 + 2)) $((LZ0 + 2))" ] && continue
+        place "$mx" $((Y0 + 1)) "$mz" minecraft:iron_block
+    done
+done
+ctl wait 8
+line=$(status $L_CONTROLLER)
+echo "  after the iron swap: $line"
+case "$line" in
+    *"formed 5x3x5"*) ;;
+    *) fail "the moderator arrangement did not form (expected 8 iron moderator cells): $line" ;;
+esac
+if [ "$have_moderators" = 1 ]; then
+    [ "$(moderators_of "$line")" = 8 ] \
+        || fail "the iron interior reads $(moderators_of "$line") moderators, not 8: $line"
+else
+    fail "no moderators field after the iron swap (a pre-moderator package): $line"
+fi
+
+echo "  -- iron moderators: re-warm to steady state, then measure a 100-tick window"
+ctl wait 300
+line=$(status $L_CONTROLLER)
+tap_line=$(status $L_TAP)
+l_total0=$(( $(energy_of "$line" || echo 0) + $(energy_of "$tap_line" || echo 0) ))
+l_fuel0=$(fuel_of "$line")
+l_t0=$(field "$tap_line" "t=")
+echo "  t=$l_t0: $l_total0 FE total, fuel $l_fuel0 mB: $line"
+ctl wait 100
+line=$(status $L_CONTROLLER)
+tap_line=$(status $L_TAP)
+l_total1=$(( $(energy_of "$line" || echo 0) + $(energy_of "$tap_line" || echo 0) ))
+l_dt=$(( $(field "$tap_line" "t=") - l_t0 ))
+l_rate=$(awk -v a="$l_total0" -v b="$l_total1" -v d="$l_dt" 'BEGIN { printf "%.2f", (d > 0 ? (b - a) / d : 0) }')
+l_used=$((l_fuel0 - $(fuel_of "$line")))
+echo "  $l_dt ticks: $l_total0 -> $l_total1 FE, $l_rate FE/t with iron moderators (predicted 295.37, air-only 145.80); fuel $l_fuel0 -> $(fuel_of "$line") mB ($l_used in window)"
+echo "  $line"
+l_lo=280
+l_hi=312
+if [ "${SELFTEST:-}" = "moderators" ]; then
+    echo "  SELFTEST=moderators: expecting the air-only rate (this must fail)"
+    l_lo=130
+    l_hi=160
+fi
+awk -v rate="$l_rate" -v lo="$l_lo" -v hi="$l_hi" 'BEGIN { exit !(rate > lo && rate < hi) }' \
+    || fail "iron moderators made $l_rate FE/t, not the predicted ~295.37 FE/t: $line"
+awk -v used="$l_used" -v d="$l_dt" 'BEGIN { r = (d > 0 ? used / d : 0); exit !(r >= 0.02 && r <= 0.04) }' \
+    || fail "the iron leg burned $l_used mB in $l_dt ticks, not the predicted ~0.028 mB/t (burn is moderator-independent): $line"
+awk -v heat="$(heat_of "$line")" 'BEGIN { exit !(heat > 200 && heat < 235) }' \
+    || fail "iron reactor heat is $(heat_of "$line"), not the predicted ~217: $line"
+awk -v heat="$(fuel_heat_of "$line")" 'BEGIN { exit !(heat > 340 && heat < 470) }' \
+    || fail "iron fuel heat is $(fuel_heat_of "$line"), not the predicted ~402: $line"
+echo "  iron moderators steady: $l_rate FE/t, $l_used mB in $l_dt ticks, heat $(heat_of "$line"), fuel heat $(fuel_heat_of "$line"), moderators $(moderators_of "$line")"
+fi
+
+echo "PASS: every carried block and item is give-able and place-able, an unknown id is refused, all nine shaped recipes craft with their declared id and count and consume their ingredients (two wrong-ingredient controls stay empty), the four graphite cooking recipes produce graphite, every block drops itself, the 3x3x3 reactor forms and holds the upstream 126.8 FE/t and 0.028 mB/t with a working tap and a receive face, and a 3x3x3 energizer forms at 683212743470724 FE, refuses FE while off, charges from the reactor's tap when on, pushes its FE into the reactor through its output port, scales to 27x at 5x5x5, stops pushing when switched off, and keeps its readout across an unrelated break while a broken shell is re-proven, one energizer serves two adjacent reactors, and a tick that invalidates five machines runs only the budgeted four fresh scans while a status read outside a tick still scans, a tank with room for one ingot keeps the other three of a stack in the port, a machine rebuilt smaller leaves its detached old port inert while the new one still passes FE, a two-controller machine serves each port once a tick and none while off, a two-controller reactor simulates once at ~126.8 FE/t and ~0.028 mB/t read from both controllers, insertion 50 steadies at the predicted ~90.3 FE/t with halved burn, 100 stops fuel use while stored heat radiates, 0 reproduces 126.8 FE/t, and solid moderators in the crossed cells move a 5x3x5 from the predicted air-only ~145.8 FE/t to the predicted iron ~295.4 FE/t at the same fuel burn"

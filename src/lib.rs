@@ -22,8 +22,10 @@ use mod_api::*;
 
 use crate::runtime::{
     BASIC_MAX_EXTRACTION_RATE, Design, ENERGIZER_MAX_SIDE, Energizer, EnergizerDesign,
-    EnergizerPart, EnergizerShape, IoDirection, Part, Reactor, Shape, check_energizer_shape,
-    check_shape,
+    EnergizerPart, EnergizerShape, IoDirection, MODERATOR_COPPER_BLOCK, MODERATOR_DIAMOND_BLOCK,
+    MODERATOR_EMERALD_BLOCK, MODERATOR_GLASS_BLOCK, MODERATOR_GOLD_BLOCK, MODERATOR_ICE,
+    MODERATOR_IRON_BLOCK, MODERATOR_NETHERITE_BLOCK, Moderator, Part, Reactor, Shape,
+    check_energizer_shape, check_shape,
 };
 
 /// The six blocks of the slice (`ReactorPartType` in the jar's own registry).
@@ -1391,19 +1393,23 @@ fn scan(
     level: LevelRef,
     origin: [i32; 3],
 ) -> Result<Scanned<Formed>, String> {
-    let shape =
-        check_shape(|pos| part_at(host, level, pos), origin).map_err(|error| error.to_string())?;
+    let shape = check_shape(
+        |pos| part_at(host, level, pos),
+        |pos| moderator_at(host, level, pos),
+        origin,
+    )
+    .map_err(|error| error.to_string())?;
     let size = [
         (shape.max[0] - shape.min[0] + 1) as u32,
         (shape.max[1] - shape.min[1] + 1) as u32,
         (shape.max[2] - shape.min[2] + 1) as u32,
     ];
-    let design = Design::try_new(
+    let design = Design::try_new_moderated(
         size,
         shape.parts,
         shape.fuel_rods,
         shape.control_rods,
-        shape.air_steps,
+        shape.moderation,
     )
     .map_err(|error| error.to_string())?;
     let (min, max) = (shape.min, shape.max);
@@ -1428,6 +1434,28 @@ fn part_of(name: &str) -> Option<Part> {
 
 fn part_at(host: &dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> Option<Part> {
     part_of(&block_at(host, level, pos)?)
+}
+
+/// The solid moderator a block id is, if it is one of the registered vanilla
+/// storage blocks (`ReactorGameData.registerModerators` registers these by
+/// their `c:storage_blocks/*` tags; this port maps the vanilla members by
+/// direct id — other mods' blocks in those tags are not wired, by design).
+fn moderator_of(name: &str) -> Option<Moderator> {
+    Some(match name {
+        "minecraft:iron_block" => MODERATOR_IRON_BLOCK,
+        "minecraft:gold_block" => MODERATOR_GOLD_BLOCK,
+        "minecraft:diamond_block" => MODERATOR_DIAMOND_BLOCK,
+        "minecraft:emerald_block" => MODERATOR_EMERALD_BLOCK,
+        "minecraft:copper_block" => MODERATOR_COPPER_BLOCK,
+        "minecraft:netherite_block" => MODERATOR_NETHERITE_BLOCK,
+        "minecraft:ice" => MODERATOR_ICE,
+        "minecraft:glass" => MODERATOR_GLASS_BLOCK,
+        _ => return None,
+    })
+}
+
+fn moderator_at(host: &dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> Option<Moderator> {
+    moderator_of(&block_at(host, level, pos)?)
 }
 
 /// The energizer part a block id is, if it is one of the energizer's.
@@ -1723,7 +1751,7 @@ fn status_text(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
                         .unwrap_or_else(|| data.clone());
                     let reactor = reactor_state(&master_data);
                     format!(
-                        "Reactor at {},{},{}: formed {}x{}x{}, {} fuel rods, {} control rods, {}/{} FE, fuel {}, waste {}, heat {:.1}, fuel heat {:.1}, insertion {}%, active {}, t={}, scans={}",
+                        "Reactor at {},{},{}: formed {}x{}x{}, {} fuel rods, {} control rods, {}/{} FE, fuel {}, waste {}, heat {:.1}, fuel heat {:.1}, insertion {}%, moderators {}, active {}, t={}, scans={}",
                         pos[0],
                         pos[1],
                         pos[2],
@@ -1739,6 +1767,7 @@ fn status_text(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
                         reactor.reactor_heat,
                         reactor.fuel_heat,
                         reactor.insertion.clamp(0, 100),
+                        formed.shape.moderator_cells,
                         reactor.active,
                         time,
                         scans
@@ -1947,6 +1976,42 @@ mod tests {
             None,
             "the glass is not carried in slice 1"
         );
+    }
+
+    #[test]
+    fn the_vanilla_storage_blocks_are_the_registered_moderators() {
+        // ReactorGameData.registerModerators names these by their c: tags;
+        // the glue maps the vanilla members by direct id. Reactor parts and
+        // unregistered blocks are not moderators.
+        assert_eq!(
+            moderator_of("minecraft:iron_block"),
+            Some(MODERATOR_IRON_BLOCK)
+        );
+        assert_eq!(
+            moderator_of("minecraft:diamond_block"),
+            Some(MODERATOR_DIAMOND_BLOCK)
+        );
+        assert_eq!(
+            moderator_of("minecraft:gold_block"),
+            Some(MODERATOR_GOLD_BLOCK)
+        );
+        assert_eq!(
+            moderator_of("minecraft:emerald_block"),
+            Some(MODERATOR_EMERALD_BLOCK)
+        );
+        assert_eq!(
+            moderator_of("minecraft:copper_block"),
+            Some(MODERATOR_COPPER_BLOCK)
+        );
+        assert_eq!(
+            moderator_of("minecraft:netherite_block"),
+            Some(MODERATOR_NETHERITE_BLOCK)
+        );
+        assert_eq!(moderator_of("minecraft:ice"), Some(MODERATOR_ICE));
+        assert_eq!(moderator_of("minecraft:glass"), Some(MODERATOR_GLASS_BLOCK));
+        assert_eq!(moderator_of("minecraft:stone"), None);
+        assert_eq!(moderator_of(CASING), None);
+        assert_eq!(moderator_of(FUEL_ROD), None);
     }
 
     #[test]

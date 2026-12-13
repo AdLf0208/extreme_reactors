@@ -56,7 +56,7 @@ and worldgen, the guide book, and every GUI.
 | waste | produced 1:1 with the fuel, ejected through the port | produced 1:1 and kept in the tank (no ejection yet: gap) |
 | energy | the buffer is on every part, extracted by the active tap at 50,000 FE/t | the controller holds the buffer; the tap's own 50,000 FE buffer is filled from it and pushes out at `level_tick_post` |
 | control rods | insertion slider per rod scales the radiation | set-all insertion by command since 0.2.8 (one value for every assembly; differing per-assembly values blocked — see the 0.2.8 section) |
-| moderators | air plus 20+ registered solid moderators | air only (the casing and interior air moderate with `Moderator.AIR`) |
+| moderators | air plus 20+ registered solid moderators | per crossed cell since 0.2.9: a registered vanilla storage block contributes its own constants; air and the shell step keep `Moderator.AIR` in this port's calibrated model (see the 0.2.9 section) |
 
 ## Hooks
 
@@ -104,8 +104,9 @@ objects → the string form (`#c:ingots/iron`).
 - **Differing per-assembly insertions** — `blocked(ReactorFuelRodEntity._controlRod)`:
   set-all insertion landed in 0.2.8; separate values per assembly need the
   per-fuel-rod link the aggregated tick does not have.
-- **Solid moderators** — graphite/iron/diamond blocks registered as moderators
-  (the API can read them; the slice reads air only).
+- **Fluid moderators and the general tag registry** — solid vanilla storage
+  blocks landed in 0.2.9 (direct ids); fluids stay `blocked(fluid-api)` and
+  other mods' blocks in the `c:storage_blocks/*` tags are not wired.
 - **GUIs** — the controller's screen (fuel/waste/heat/energy bars), the port's
   in/out mode, the redstone port, the computer ports (CC:Tweaked is not ported).
 - **Waste ejection** — waste currently fills the tank and then stops the
@@ -1289,19 +1290,152 @@ for 200 ticks at 100%, FE still arrives from stored heat, second-hundred tail
 
 Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
 
+## Solid moderators — 0.2.9 (2026-12-13)
+
+Gate first (`ports/_shared/evidence/bigreactors/moderators/gate-moderators.log`):
+upstream registers solid moderators by block tag (`ReactorGameData.java:94-142`,
+constants in the gate log); `ReactorLogic.java:395-411` walks four
+perpendicular directions cell by cell (ttl 4) and `MultiblockReactor.java:422-429`
+applies each crossed cell's absorption × (1 − hardness), divides hardness by
+that cell's moderation, and credits heat-efficiency × absorbed × 10 to the
+environment; `ReactorFuelRodEntity.java:60-97` gives the cell adjacent to each
+rod its heat conductivity in the fuel-to-reactor coefficient. The pin reads a
+block id per cell (`block_at`, already the scan's read) and has tag membership
+(`TagsHost::block_in_tag`); this slice maps the vanilla members of the
+registered tags by direct id (iron/gold/diamond/emerald/copper/netherite
+block, ice, glass) — the minimal subset a vanilla-only world can place.
+
+**Geometry finding, recorded rather than faked:** a 3x3x3's only interior cell
+is the fuel rod, so no moderator arrangement exists inside it (the crossed
+shell cells are reactor parts, upstream discarding the packet). The proof
+geometry is therefore the smallest symmetric one-rod alternative: a 5x3x5
+(interior 3x1x3) with the rod at the centre and moderator blocks in the eight
+remaining interior cells — every direction crosses one moderator cell, then
+the shell step. Its tank is still one rod, 4,000 mB. The air-only 126.8 FE/t
+requirement is the 3x3x3 leg (phases D/J/K, same run).
+
+| Before (0.2.8) | Now (0.2.9) |
+|---|---|
+| every crossed cell moderated as air | the scan records each crossed cell's moderator (`Moderation` in runtime: per-direction sequence from the tightest rod, lengths, and the adjacent-conductivity sum over every rod); `irradiate()` applies per-cell absorption/moderation/heat-efficiency, and the adjacent moderator's conductivity enters `fuel_to_reactor` |
+| a moderator block inside was indistinguishable from air | interior moderator cells are counted (`moderator_cells`, status `moderators N`); an unregistered interior block still reads as air, as upstream's fallback does |
+
+Tests, written first and watched red (`sdk-test-red.log`, TEST_EXIT:101 — no
+`MODERATOR_IRON_BLOCK`, no `Moderation`, no `try_new_moderated`): the scan
+test `iron_moderators_in_the_crossed_cells_replace_air` (iron first, shell
+step air, lengths [2,2,2,2], coefficient 2.4 not 0.2, 8 cells; air control
+0.2/0); steady predictions from an independent transcription computed
+*before* the Rust (`predict-moderators.py`, whose book-reactor sanity leg
+reproduces 126.796188 FE/t exactly): `iron_moderators_predict_the_steady_rate_and_fuel_burn`
+(**296.269 FE/t**, fuel 3989/11, heats 217.2/403.2);
+`air_in_the_moderator_geometry_predicts_its_own_rate` (**145.804 FE/t**,
+heats 117.1/1943.4 — the transcription's first air pass iterated four cells
+per direction instead of two and was corrected to the length-2 walk the
+test then confirmed); `swapping_air_for_iron_moves_the_rate_to_the_moderator_prediction`
+(air 400 ticks, iron, window at ticks 701–800: **295.367 FE/t**,
+fuel 3978/22, heats 216.6/402.0); glue `the_vanilla_storage_blocks_are_the_registered_moderators`.
+**73 tests** in all.
+
+### In-game proof (phase L, `--offscreen`, launcher builds; no screenshot taken, no visual claim)
+
+```
+  air-only steady: 136.83 FE/t, 3 mB in 114 ticks, heat 117.1, fuel heat 1943.1
+  after the iron swap: ... formed 5x3x5, ... moderators 8, active true ...
+  iron moderators steady: 292.50 FE/t, 3 mB in 114 ticks, heat 216.4, fuel heat 401.6, moderators 8
+```
+
+- **Air control, same reactor:** heats land on the prediction to the printed
+  decimal (117.1 / 1943.1 against 117.069 / 1943.424); the FE/t window reads
+  136.8–139.2 against the predicted 145.80 (window 130–160 in the harness —
+  the two status reads per snapshot are ticks apart, which biases the
+  reactor+tap total low by a few percent; the heats are the exact leg).
+- **Iron swap:** eight `minecraft:iron_block` cells in the crossed interior;
+  status reads `moderators 8` and the rate moves to **292.5 FE/t** (final
+  package leg **289.83 FE/t**, window 280–312) at heats **216.4 / 401.6**
+  against predicted 216.6 / 402.0, burning the same predicted 3 mB per
+  ~111-tick window (burn is raw-intensity driven, moderator-independent).
+- Counterfactuals, each `FAIL` + `EXIT:1`: `SELFTEST=moderators` flips the
+  iron window to the air band and the real **295.11 FE/t** fails it
+  (`e2e-moderators-selftest.log`; attempt 1 stopped at the air band's old
+  138 lower edge at 136.75, the band widened to 130–160); the **delivered
+  0.2.8 package** reads the air leg identically (137.98 FE/t) but has no
+  moderators field and its heats stay at the air values after the swap
+  (117.0 / 1942.8) — it fails the moderator-field assertion
+  (`e2e-028-counterfactual.log`, game built from the preserved delivered
+  package); the unmodded control fails placing the fuel rod
+  (`e2e-control.log`).
+- Phases A–K are unchanged and green in the same default run (`PASS` +
+  `EXIT:0`, `e2e-default.log`): J one simulation at ~126.8 FE/t, K insertion
+  50 at 90.31 FE/t and back to 125.61 FE/t at insertion 0 (heat 426.1), G
+  `yellorium_ingot x3`, H old port `not formed`, budget `scans=4`. The final
+  package's L leg alone re-ran green after the doc-only rebuild
+  (`e2e-L-final.log`, game `native-11cd443-6bc798dc97d4`).
+
+### Coverage (this slice's families)
+
+| family | status |
+|---|---|
+| solid moderator per crossed cell (absorption/moderation/heat-efficiency walk) | tested — runtime scan + steady tests and phase L |
+| adjacent-cell conductivity in the fuel-to-reactor coefficient | tested — scan test (2.4 vs 0.2) and both steady rates |
+| moderator cells counted in status | tested — phase L (`moderators 0` air, `8` iron) |
+| air-only same-geometry control | tested — phase L air leg; 3x3x3 126.8 reproduced in phases D/J/K same run |
+| delivered 0.2.8 counterfactual (air-only read) | tested — no field, air heats after swap, `FAIL` + `EXIT:1` |
+| fluid moderators | blocked(fluid-api) — unchanged gap |
+| other mods' blocks in the `c:storage_blocks/*` tags (general tag registry) | not ported — direct vanilla ids only (deviation below) |
+| every earlier family (reactor, energizer, content, recipes, loot, budget, partial fuel, membership, master, insertion) | tested — phases A–K in the same default run |
+
+### Deviations added by this slice
+
+- **Proof geometry 5x3x5, not 3x3x3** (gate finding above): a 3x3x3 has no
+  interior cell to moderate with. One rod, 4,000 mB, crossed cells in all
+  four directions — the smallest arrangement the semantics allow.
+- **Direct block ids, not the tag registry.** Upstream registers by
+  `c:storage_blocks/*` tag; the pin has `block_in_tag`, but this slice maps
+  the vanilla members by id. A Horizon modded iron block in that tag would
+  read as air here — recorded, not claimed absent.
+- **The shell step stays air** in the crossed sequence (this port's
+  calibrated model since slice 1: distance-to-face cell moderates as air
+  and conducts as air). Interior moderator cells now carry their real
+  constants; upstream discards the packet at BE parts, a pre-existing
+  model deviation the calibration already accounts for.
+- **Tightest-rod aggregation retained** (slice 1 deviation): one
+  irradiation per tick for the whole reactor, sequences from the tightest
+  rod per direction; the conductivity sum is over every rod, as upstream.
+- **Air FE/t window tolerance:** the harness band is 130–160 around the
+  145.80 prediction because the two status reads are ticks apart; the
+  heats (117.1/1943.1) pin the steady state exactly.
+
+### Ladder and package (0.2.9)
+
+| Step | Result |
+|---|---|
+| unit `cargo test --offline` | **73 passed, 0 failed** (`moderators/sdk-test.log`, TEST_EXIT:0; red `sdk-test-red.log` TEST_EXIT:101) |
+| clippy `-D warnings`, `cargo fmt --check` | exit 0, 0 warnings, clean (`sdk-clippy.log`, `sdk-fmt.log`; eight blocks re-laid-out by hand to rustfmt's layout) |
+| package build x2 | **95,464 B**, sha256 `b50ad2059ae47cb936194c7c844b52ae4dea903206a50b3058b9d41b87aec6bc`, 107 entries, `cmp` identical, no packed `Cargo.lock` (`sdk-build.log`) |
+| `cargo horizon-mod check` / `fits --build 11cd443…` | `bigreactors 0.2.9 (native-mod, format native-1/11cd4438…/e59da909…, for 26.3)`, `11cd443 made for`, exit 0 (`sdk-check-fits-forwarded.log`) |
+| dialect | 23 recipe/loot files in the 26.3 dialect, exit 0 (`sdk-dialect.log`) |
+| `verify-sdk-package.py bigreactors` | **1/1**, runtime byte-identical inside the package (sha256 `c6048606…e350f3`) (`verify.log`) |
+| compiles | `BUILD_LOCAL` unset for test/clippy/fmt/build/check/fits (forwarded; check/fits passed forwarded, no scoped local needed) |
+| in game (launcher builds `native-11cd443-df59d6575fed` / `…-6bc798dc97d4`, `--offscreen`) | **PASS + EXIT:0** default A–L (`e2e-default.log`) and L-only on the final package (`e2e-L-final.log`) |
+| counterfactuals | `SELFTEST=moderators` → 295.11 FE/t vs the flipped air band, `FAIL` + `EXIT:1`; delivered 0.2.8 (game `native-11cd443-a8e3172ddf8e`) → air heats after the swap, no moderators field, `FAIL` + `EXIT:1`; unmodded control → `FAIL` + `EXIT:1` |
+| e2e locality | scoped `BUILD_LOCAL=1` for the e2e legs only: the forwarded attempt failed EXIT:127 on the remote (`forwarded-e2e-attempt.log`); the game is a local launcher export and the script is `--offscreen` |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-port
+
 ## Next slice
 
-**Solid moderators** (recorded gap: "Solid moderators — graphite/iron/diamond
-blocks registered as moderators (the API can read them; the slice reads air
-only)"; `FINDINGS.md` gives upstream `Moderator.AIR` (0.1/0.25/1.1) and the
-irradiation walk that crosses moderator cells). Fits the machines tier: the
-shape scan already walks the interior, so reading a moderator block's
-absorption/heat-efficiency/moderation/conductivity per crossed cell (instead
-of air for every cell) plus a runtime-predicted steady rate is the slice.
-In-game proof: on the book's 3x3x3 at 4,000 mB with a moderator block filling
-the interior run the radiation crosses, assert the parsed
-`/bigreactors status` steady rate and fuel burn move to the red-first unit
-test's predicted moderator values (computed from the upstream moderator
-constants, not guessed), an air-only control on the same reactor reproduces
-126.8 FE/t, and the delivered 0.2.8 package (air only) must FAIL the moderator
-rate assertion.
+**The reinforced reactor variant** (gap line: "The reinforced variant — a
+second block set with 1.0 efficiency, 1,000 block max size and a 30,000 FE
+part capacity"; upstream `ReactorVariant.java:44-57`: part capacity 30,000,
+generation efficiency 1.0f vs basic 0.8, extraction 50,000,000/t, max size
+from config (gate it at slice start)). Fits the machines tier: carry the
+reinforced block set from the jar (casing/controller/fuel rod/control rod/
+solid access port/power tap), teach the scan the variant from its shell
+blocks, and parameterise `Design` (capacity, generation efficiency,
+extraction, max side) instead of the basic constants. Red-first unit test
+predicts the reinforced 3x3x3 steady rate at 4,000 mB from the variant
+constants by independent transcription. In-game proof: build the reinforced
+3x3x3, assert formed, fuel it 4,000 mB, and assert the parsed
+`/bigreactors status` steady rate/burn/heats hit the predicted reinforced
+values while the basic 3x3x3 in the same run still reproduces 126.8 FE/t;
+delivered 0.2.9 must FAIL the reinforced assertion (its block ids are
+unknown there).

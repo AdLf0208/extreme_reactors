@@ -17,6 +17,63 @@ pub const MODERATOR_AIR: Moderator = Moderator {
     moderation: 1.1,
     conductivity: 0.05,
 };
+/// Upstream `ReactorGameData.registerModerators`: `c:storage_blocks/iron`
+/// (0.50, 0.75, 1.40, `CONDUCTIVITY_IRON`).
+pub const MODERATOR_IRON_BLOCK: Moderator = Moderator {
+    absorption: 0.50,
+    heat_efficiency: 0.75,
+    moderation: 1.40,
+    conductivity: 0.6,
+};
+/// `c:storage_blocks/gold` (0.52, 0.80, 1.45, `CONDUCTIVITY_GOLD`).
+pub const MODERATOR_GOLD_BLOCK: Moderator = Moderator {
+    absorption: 0.52,
+    heat_efficiency: 0.80,
+    moderation: 1.45,
+    conductivity: 2.0,
+};
+/// `c:storage_blocks/diamond` (0.55, 0.85, 1.50, `CONDUCTIVITY_DIAMOND`).
+pub const MODERATOR_DIAMOND_BLOCK: Moderator = Moderator {
+    absorption: 0.55,
+    heat_efficiency: 0.85,
+    moderation: 1.50,
+    conductivity: 3.0,
+};
+/// `c:storage_blocks/emerald` (0.55, 0.85, 1.50, `CONDUCTIVITY_EMERALD`).
+pub const MODERATOR_EMERALD_BLOCK: Moderator = Moderator {
+    absorption: 0.55,
+    heat_efficiency: 0.85,
+    moderation: 1.50,
+    conductivity: 2.5,
+};
+/// `c:storage_blocks/copper` (0.50, 0.75, 1.40, `CONDUCTIVITY_COPPER`).
+pub const MODERATOR_COPPER_BLOCK: Moderator = Moderator {
+    absorption: 0.50,
+    heat_efficiency: 0.75,
+    moderation: 1.40,
+    conductivity: 1.0,
+};
+/// `c:storage_blocks/netherite` (0.55, 0.95, 1.65, `CONDUCTIVITY_DIAMOND`).
+pub const MODERATOR_NETHERITE_BLOCK: Moderator = Moderator {
+    absorption: 0.55,
+    heat_efficiency: 0.95,
+    moderation: 1.65,
+    conductivity: 3.0,
+};
+/// `minecraft:ice` (0.33, 0.33, 1.15, `CONDUCTIVITY_WATER`).
+pub const MODERATOR_ICE: Moderator = Moderator {
+    absorption: 0.33,
+    heat_efficiency: 0.33,
+    moderation: 1.15,
+    conductivity: 0.1,
+};
+/// `c:glass/colorless` (0.20, 0.25, 1.10, `CONDUCTIVITY_GLASS`).
+pub const MODERATOR_GLASS_BLOCK: Moderator = Moderator {
+    absorption: 0.20,
+    heat_efficiency: 0.25,
+    moderation: 1.10,
+    conductivity: 0.3,
+};
 /// Upstream `IHeatEntity.CONDUCTIVITY_IRON`, the reactor→coolant coefficient.
 pub const CONDUCTIVITY_IRON: f64 = 0.6;
 /// Upstream `REACTOR_HEAT_LOSS_CONDUCTIVITY`, per external surface block.
@@ -52,6 +109,42 @@ pub struct Moderator {
     pub conductivity: f64,
 }
 
+/// The moderator cells a radiation packet crosses, per perpendicular
+/// direction, and the fuel-to-reactor heat coefficient they imply.
+///
+/// Upstream walks four directions from the irradiating rod (ttl 4) and
+/// applies each crossed cell's own moderator (`MultiblockReactor`'s
+/// `applyModerator`); per fuel rod and direction, the cell *adjacent* to
+/// the rod contributes its heat conductivity to the fuel-to-reactor
+/// coefficient (`ReactorFuelRodEntity.getHeatTransferRate`). This port
+/// aggregates to the tightest rod per direction (recorded deviation), so
+/// `cells[direction]` is that rod's crossed sequence and
+/// `fuel_to_reactor` is summed over every rod and direction.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Moderation {
+    /// Crossed cells per direction, in walk order (east, west, south, north).
+    pub lengths: [u8; 4],
+    /// The moderator of the k-th crossed cell of each direction; entries at
+    /// or past the length are air and never read.
+    pub cells: [[Moderator; 4]; 4],
+    /// Sum over rods and perpendicular directions of the adjacent cell's
+    /// heat conductivity (`getFuelToReactorHeatTransferCoefficient`).
+    pub fuel_to_reactor: f64,
+}
+
+impl Moderation {
+    /// Air in every crossed cell: the pre-moderator model, kept as the
+    /// construction every air-interior reactor already tests against.
+    #[must_use]
+    pub fn air(lengths: [u8; 4], fuel_rods: u32) -> Self {
+        Self {
+            lengths,
+            cells: [[MODERATOR_AIR; 4]; 4],
+            fuel_to_reactor: f64::from(fuel_rods) * 4.0 * MODERATOR_AIR.conductivity,
+        }
+    }
+}
+
 /// Why a reactor shape cannot be simulated.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DesignError {
@@ -81,16 +174,16 @@ pub struct Design {
     pub control_rods: u32,
     /// Blocks strictly inside the shell.
     pub interior_volume: u32,
-    /// Moderation cells the radiation crosses, per horizontal direction.
-    pub air_steps: [u8; 4],
-    fuel_to_reactor: f64,
+    /// The moderator cells the radiation crosses, per horizontal direction,
+    /// and the fuel-to-reactor coefficient they imply.
+    pub moderation: Moderation,
     reactor_to_coolant: f64,
     heat_loss: f64,
 }
 
 impl Design {
     /// A box of `size` (outer lengths) holding `fuel_rods` rods, each with a
-    /// control rod above it, and the moderator reach the scan measured.
+    /// control rod above it, and air in every crossed cell.
     ///
     /// # Errors
     /// `NoControlRods` / `NoFuelRods` when the shape cannot react at all.
@@ -100,6 +193,27 @@ impl Design {
         fuel_rods: u32,
         control_rods: u32,
         air_steps: [u8; 4],
+    ) -> Result<Self, DesignError> {
+        Self::try_new_moderated(
+            size,
+            parts,
+            fuel_rods,
+            control_rods,
+            Moderation::air(air_steps, fuel_rods),
+        )
+    }
+
+    /// Like [`Self::try_new`], with the crossed moderator cells and the
+    /// fuel-to-reactor coefficient the shape scan measured.
+    ///
+    /// # Errors
+    /// `NoControlRods` / `NoFuelRods` when the shape cannot react at all.
+    pub fn try_new_moderated(
+        size: [u32; 3],
+        parts: u32,
+        fuel_rods: u32,
+        control_rods: u32,
+        moderation: Moderation,
     ) -> Result<Self, DesignError> {
         if control_rods == 0 {
             return Err(DesignError::NoControlRods);
@@ -112,7 +226,6 @@ impl Design {
         if x == 0 || y == 0 || z == 0 || parts == 0 {
             return Err(DesignError::NoFuelRods);
         }
-        let fuel_to_reactor = f64::from(fuel_rods) * f64::from(4u8) * MODERATOR_AIR.conductivity;
         let reactor_to_coolant = CONDUCTIVITY_IRON * f64::from(2 * (x * y + x * z + y * z));
         let heat_loss = REACTOR_HEAT_LOSS_CONDUCTIVITY
             * f64::from(2 * (size[0] * size[1] + size[0] * size[2] + size[1] * size[2]));
@@ -121,8 +234,7 @@ impl Design {
             fuel_rods,
             control_rods,
             interior_volume: x * y * z,
-            air_steps,
-            fuel_to_reactor,
+            moderation,
             reactor_to_coolant,
             heat_loss,
         })
@@ -301,14 +413,19 @@ impl Reactor {
         self.fuel_heat += ENERGY_PER_RADIATION_UNIT * effective
             / (f64::from(design.fuel_rods) * ENERGY_PER_CENTIGRADE_PER_UNIT_VOLUME);
         let mut environment = 0.0;
-        for steps in design.air_steps {
+        for (steps, cells) in design
+            .moderation
+            .lengths
+            .iter()
+            .zip(design.moderation.cells.iter())
+        {
             let mut intensity = effective * 0.25;
             let mut hard = hardness;
-            for _ in 0..steps.min(4) {
-                let absorbed = intensity * MODERATOR_AIR.absorption * (1.0 - hard);
+            for moderator in cells.iter().take(usize::from(*steps).min(4)) {
+                let absorbed = intensity * moderator.absorption * (1.0 - hard);
                 intensity = (intensity - absorbed).max(0.0);
-                hard /= MODERATOR_AIR.moderation;
-                environment += MODERATOR_AIR.heat_efficiency * absorbed * ENERGY_PER_RADIATION_UNIT;
+                hard /= moderator.moderation;
+                environment += moderator.heat_efficiency * absorbed * ENERGY_PER_RADIATION_UNIT;
             }
         }
         self.reactor_heat += environment
@@ -321,7 +438,7 @@ impl Reactor {
         if difference <= 0.01 {
             return;
         }
-        let energy = difference * design.fuel_to_reactor;
+        let energy = difference * design.moderation.fuel_to_reactor;
         let fuel_volume = f64::from(design.fuel_rods) * ENERGY_PER_CENTIGRADE_PER_UNIT_VOLUME;
         let reactor_volume =
             f64::from(design.interior_volume) * ENERGY_PER_CENTIGRADE_PER_UNIT_VOLUME;
@@ -385,9 +502,11 @@ pub struct Shape {
     /// made of them as readily as of casing); upstream still simulates the one
     /// assembled machine once, on its master.
     pub controllers: Vec<[i32; 3]>,
-    /// Moderation cells between the rods and the outer faces, up to the
-    /// irradiation reach, tightest rod first.
-    pub air_steps: [u8; 4],
+    /// How many interior cells hold a solid moderator block.
+    pub moderator_cells: u32,
+    /// The crossed moderator sequence per direction (tightest rod first) and
+    /// the adjacent-cell conductivity sum over every rod.
+    pub moderation: Moderation,
 }
 
 impl Shape {
@@ -435,7 +554,9 @@ impl std::fmt::Display for ShapeError {
             ShapeError::TooFewParts => "too few parts",
             ShapeError::NotABox => "a basic reactor must be 3 to 5 blocks on each side",
             ShapeError::HoleInTheShell => "the shell has a hole in it",
-            ShapeError::InsideIsNotEmpty => "the inside must be air, fuel rods or control rods",
+            ShapeError::InsideIsNotEmpty => {
+                "the inside must be air, fuel rods, control rods or moderator blocks"
+            }
             ShapeError::NoController => "a reactor needs a controller",
             ShapeError::NoControlRods => "a reactor needs at least one control rod",
             ShapeError::NoFuelRods => "a reactor needs at least one fuel rod",
@@ -465,6 +586,7 @@ const MIN_SIDE: i32 = 3;
 /// The first check that fails, as `ShapeError`.
 pub fn check_shape(
     at: impl Fn([i32; 3]) -> Option<Part>,
+    moderator_at: impl Fn([i32; 3]) -> Option<Moderator>,
     origin: [i32; 3],
 ) -> Result<Shape, ShapeError> {
     let mut cells: Vec<[i32; 3]> = vec![origin];
@@ -518,6 +640,7 @@ pub fn check_shape(
     let mut ports = Vec::new();
     let mut taps = Vec::new();
     let mut controllers = Vec::new();
+    let mut moderator_cells = 0u32;
     for x in min[0]..=max[0] {
         for y in min[1]..=max[1] {
             for z in min[2]..=max[2] {
@@ -532,7 +655,14 @@ pub fn check_shape(
                     && z < max[2];
                 if inside {
                     match at(pos) {
-                        None | Some(Part::FuelRod) | Some(Part::ControlRod) => {}
+                        None | Some(Part::FuelRod) | Some(Part::ControlRod) => {
+                            // A solid moderator block is interior filler, not a
+                            // part (upstream isBlockGoodForInterior): count it,
+                            // and read its place in the crossed sequences below.
+                            if at(pos).is_none() && moderator_at(pos).is_some() {
+                                moderator_cells += 1;
+                            }
+                        }
                         Some(_) => return Err(ShapeError::InsideIsNotEmpty),
                     }
                 } else if at(pos).is_none() {
@@ -591,7 +721,29 @@ pub fn check_shape(
         return Err(ShapeError::LooseFuelRod);
     }
 
-    let mut air_steps = [IRRADIATION_TTL; 4];
+    // The crossed moderator sequence per direction comes from the tightest
+    // rod (the port's recorded aggregation): walk that rod's cells to the
+    // face and read each cell's moderator, air where none is registered —
+    // interior air, a fuel rod cell and the shell step all read air in this
+    // port's calibrated model. The fuel-to-reactor coefficient sums the
+    // adjacent cell's conductivity over every rod and direction, upstream's
+    // FuelRodsMap rule.
+    const DIRECTIONS: [[i32; 3]; 4] = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]];
+    let at_step = |from: [i32; 3], direction: usize, steps: i32| {
+        let delta = DIRECTIONS[direction];
+        [
+            from[0] + delta[0] * steps,
+            from[1] + delta[1] * steps,
+            from[2] + delta[2] * steps,
+        ]
+    };
+    let moderator_of = |pos: [i32; 3]| moderator_at(pos).unwrap_or(MODERATOR_AIR);
+    let mut moderation = Moderation {
+        lengths: [IRRADIATION_TTL; 4],
+        cells: [[MODERATOR_AIR; 4]; 4],
+        fuel_to_reactor: 0.0,
+    };
+    let mut tightest = [u8::MAX; 4];
     for rod in &fuel_rods {
         let reach = [
             (max[0] - rod[0]).clamp(0, i32::from(IRRADIATION_TTL)),
@@ -599,8 +751,23 @@ pub fn check_shape(
             (max[2] - rod[2]).clamp(0, i32::from(IRRADIATION_TTL)),
             (rod[2] - min[2]).clamp(0, i32::from(IRRADIATION_TTL)),
         ];
-        for (step, value) in air_steps.iter_mut().zip(reach) {
-            *step = (*step).min(value as u8);
+        for direction in 0..4 {
+            let steps = reach[direction];
+            let adjacent = at_step(*rod, direction, 1);
+            moderation.fuel_to_reactor += moderator_of(adjacent).conductivity;
+            if (steps as u8) < tightest[direction] {
+                tightest[direction] = steps as u8;
+                moderation.lengths[direction] = steps as u8;
+                let mut sequence = [MODERATOR_AIR; 4];
+                for (index, cell) in sequence
+                    .iter_mut()
+                    .take(usize::try_from(steps).unwrap_or(0).min(4))
+                    .enumerate()
+                {
+                    *cell = moderator_of(at_step(*rod, direction, index as i32 + 1));
+                }
+                moderation.cells[direction] = sequence;
+            }
         }
     }
     Ok(Shape {
@@ -612,7 +779,8 @@ pub fn check_shape(
         ports,
         taps,
         controllers,
-        air_steps,
+        moderator_cells,
+        moderation,
     })
 }
 
@@ -1025,7 +1193,7 @@ mod tests {
 
     fn shape_of(cells: &Cells) -> Result<Shape, ShapeError> {
         let cells = cells.clone();
-        check_shape(move |pos| cells.get(&pos).copied(), [0, 1, 1])
+        check_shape(move |pos| cells.get(&pos).copied(), |_| None, [0, 1, 1])
     }
 
     /// 5×5×5 with a 3×3×3 air interior: casing shell, a three-rod column under
@@ -1056,7 +1224,7 @@ mod tests {
         let shape = shape_of(&cells).expect("the book's first reactor forms");
         assert_eq!(shape.parts, 27, "26 shell blocks and the fuel rod");
         assert_eq!((shape.fuel_rods, shape.control_rods), (1, 1));
-        assert_eq!(shape.air_steps, [1, 1, 1, 1]);
+        assert_eq!(shape.moderation.lengths, [1, 1, 1, 1]);
         assert_eq!(shape.ports, vec![[2, 1, 1]]);
         assert_eq!(shape.taps, vec![[1, 1, 0]]);
         assert_eq!((shape.min, shape.max), ([0, 0, 0], [2, 2, 2]));
@@ -1071,7 +1239,7 @@ mod tests {
         cells.insert([0, 1, 1], Part::Casing);
         cells.insert([2, 1, 0], Part::Controller);
         let cells = cells.clone();
-        let shape = check_shape(move |pos| cells.get(&pos).copied(), [2, 1, 0])
+        let shape = check_shape(move |pos| cells.get(&pos).copied(), |_| None, [2, 1, 0])
             .expect("an edge controller still forms the reactor");
         assert_eq!(shape.taps, vec![[1, 1, 0]]);
         assert_eq!(shape.ports, vec![[2, 1, 1]]);
@@ -1146,8 +1314,9 @@ mod tests {
         let shape = shape_of(&big_reactor()).expect("a 5x5x5 with an air interior forms");
         assert_eq!(shape.parts, 101);
         assert_eq!(shape.fuel_rods, 3);
-        assert_eq!(shape.air_steps, [2, 2, 2, 2]);
-        let design = Design::try_new([5, 5, 5], 101, 3, 1, shape.air_steps).expect("forms");
+        assert_eq!(shape.moderation.lengths, [2, 2, 2, 2]);
+        let design =
+            Design::try_new([5, 5, 5], 101, 3, 1, shape.moderation.lengths).expect("forms");
         assert_eq!(
             design.energy_capacity(),
             101 * 10_000 * 8 / 10,
@@ -1182,7 +1351,10 @@ mod tests {
             (pos[1] == 0 && (0..20).contains(&pos[0]) && (0..20).contains(&pos[2]))
                 .then_some(Part::Casing)
         };
-        assert_eq!(check_shape(at, [0, 0, 0]), Err(ShapeError::NotABox));
+        assert_eq!(
+            check_shape(at, |_| None, [0, 0, 0]),
+            Err(ShapeError::NotABox)
+        );
         let visited = walked.get();
         assert!(
             visited <= 64,
@@ -1331,6 +1503,216 @@ mod tests {
             (reactor.reactor_heat - 426.187_937).abs() < 0.5,
             "reactor heat {}",
             reactor.reactor_heat
+        );
+    }
+
+    /// A 5x3x5 reactor: one vertical fuel rod at the centre of a 3x1x3
+    /// interior, the other eight interior cells a moderator (or air).
+    fn moderator_cells() -> (Cells, std::collections::HashMap<[i32; 3], Moderator>) {
+        let mut cells = Cells::new();
+        for x in 0..=4 {
+            for y in 0..=2 {
+                for z in 0..=4 {
+                    let shell = x == 0 || x == 4 || y == 0 || y == 2 || z == 0 || z == 4;
+                    if shell {
+                        cells.insert([x, y, z], Part::Casing);
+                    }
+                }
+            }
+        }
+        cells.insert([0, 1, 2], Part::Controller);
+        cells.insert([4, 1, 2], Part::AccessPort);
+        cells.insert([2, 1, 0], Part::PowerTap);
+        cells.insert([2, 1, 2], Part::FuelRod);
+        cells.insert([2, 2, 2], Part::ControlRod);
+        let mut moderators = std::collections::HashMap::new();
+        for x in 1..=3 {
+            for z in 1..=3 {
+                if [x, z] != [2, 2] {
+                    moderators.insert([x, 1, z], MODERATOR_IRON_BLOCK);
+                }
+            }
+        }
+        (cells, moderators)
+    }
+
+    #[test]
+    fn iron_moderators_in_the_crossed_cells_replace_air() {
+        // Upstream ReactorLogic.java:395-411 walks the four perpendicular
+        // directions cell by cell; MultiblockReactor.java:422-429 applies the
+        // crossed cell's own absorption/moderation/heat-efficiency, and
+        // ReactorFuelRodEntity.java:60-97 gives the adjacent cell's
+        // conductivity to the fuel->reactor coefficient. The scan must read
+        // the moderator per crossed cell: iron first, then the shell step
+        // (air in this port's calibrated model), lengths unchanged.
+        let (cells, moderators) = moderator_cells();
+        let cells = cells.clone();
+        let moderators = moderators.clone();
+        let shape = check_shape(
+            move |pos| cells.get(&pos).copied(),
+            move |pos| moderators.get(&pos).copied(),
+            [0, 1, 2],
+        )
+        .expect("a 5x3x5 with iron interior moderators forms");
+        assert_eq!(shape.moderation.lengths, [2, 2, 2, 2], "reach to each face");
+        for direction in 0..4 {
+            assert_eq!(
+                shape.moderation.cells[direction][0], MODERATOR_IRON_BLOCK,
+                "direction {direction} crosses iron first"
+            );
+            assert_eq!(
+                shape.moderation.cells[direction][1], MODERATOR_AIR,
+                "direction {direction} then crosses the shell step as air"
+            );
+        }
+        assert!(
+            (shape.moderation.fuel_to_reactor - 2.4).abs() < 1e-9,
+            "four iron faces at 0.6 conductivity, not four air faces at 0.05: {}",
+            shape.moderation.fuel_to_reactor
+        );
+        assert_eq!(shape.moderator_cells, 8, "eight interior iron blocks");
+        // The same geometry air-only keeps the calibrated air values.
+        let (cells, _) = moderator_cells();
+        let cells = cells.clone();
+        let shape = check_shape(move |pos| cells.get(&pos).copied(), |_| None, [0, 1, 2])
+            .expect("the same reactor with an air interior forms");
+        assert_eq!(shape.moderator_cells, 0);
+        assert!(
+            (shape.moderation.fuel_to_reactor - 0.2).abs() < 1e-9,
+            "air faces keep the 0.05 conductivity: {}",
+            shape.moderation.fuel_to_reactor
+        );
+        for direction in 0..4 {
+            assert_eq!(shape.moderation.cells[direction][0], MODERATOR_AIR);
+        }
+    }
+
+    #[test]
+    fn iron_moderators_predict_the_steady_rate_and_fuel_burn() {
+        // Predicted by an independent transcription of the tick with the iron
+        // constants (ReactorGameData.java:98) in every crossed cell and the
+        // iron conductivity on every fuel-rod face — before this code existed
+        // (evidence predict-moderators.out). Not the air rate with a factor:
+        // the fuel cools, the hardness penalties ease, and the pressure of
+        // absorbed radiation on the environment changes with it.
+        let moderation = Moderation {
+            lengths: [2, 2, 2, 2],
+            cells: [[
+                MODERATOR_IRON_BLOCK,
+                MODERATOR_AIR,
+                MODERATOR_AIR,
+                MODERATOR_AIR,
+            ]; 4],
+            fuel_to_reactor: 2.4,
+        };
+        let design = Design::try_new_moderated([5, 3, 5], 67, 1, 1, moderation)
+            .expect("the moderated 5x3x5 forms");
+        let mut reactor = Reactor::new();
+        reactor.insert_ingots(&design, 4);
+        reactor.toggle();
+        run(&mut reactor, &design, 300);
+        let before = reactor.energy;
+        run(&mut reactor, &design, 100);
+        let average = (reactor.energy - before) / 100.0;
+        assert!(
+            (average - 296.269_006).abs() < 0.05,
+            "iron moderators averaged {average} FE/t, not the predicted 296.27"
+        );
+        assert_eq!(
+            (reactor.fuel, reactor.waste),
+            (3_989, 11),
+            "fuel burn is driven by the raw intensity, unchanged by moderators"
+        );
+        assert!(
+            (reactor.reactor_heat - 217.199).abs() < 1.0,
+            "reactor heat {}",
+            reactor.reactor_heat
+        );
+        assert!(
+            (reactor.fuel_heat - 403.172).abs() < 1.0,
+            "fuel heat {} (iron faces carry the heat away)",
+            reactor.fuel_heat
+        );
+    }
+
+    #[test]
+    fn air_in_the_moderator_geometry_predicts_its_own_rate() {
+        // The control leg's prediction: the same 5x3x5 geometry, air interior.
+        let design =
+            Design::try_new([5, 3, 5], 67, 1, 1, [2, 2, 2, 2]).expect("the air 5x3x5 forms");
+        let mut reactor = Reactor::new();
+        reactor.insert_ingots(&design, 4);
+        reactor.toggle();
+        run(&mut reactor, &design, 300);
+        let before = reactor.energy;
+        run(&mut reactor, &design, 100);
+        let average = (reactor.energy - before) / 100.0;
+        assert!(
+            (average - 145.804_304).abs() < 0.05,
+            "air in the 5x3x5 averaged {average} FE/t, not the predicted 145.80"
+        );
+        assert_eq!((reactor.fuel, reactor.waste), (3_989, 11));
+        assert!(
+            (reactor.reactor_heat - 117.069).abs() < 1.0,
+            "reactor heat {}",
+            reactor.reactor_heat
+        );
+        assert!(
+            (reactor.fuel_heat - 1_943.424).abs() < 1.0,
+            "fuel heat {}",
+            reactor.fuel_heat
+        );
+    }
+
+    #[test]
+    fn swapping_air_for_iron_moves_the_rate_to_the_moderator_prediction() {
+        // The in-game leg's scenario: run air-only to steady state, then put
+        // iron in the crossed cells and measure after re-warmup. Predicted
+        // window (ticks 701-800 of the sequence) 295.37 FE/t, fuel 3978/22.
+        let air = Design::try_new([5, 3, 5], 67, 1, 1, [2, 2, 2, 2]).expect("the air 5x3x5 forms");
+        let moderation = Moderation {
+            lengths: [2, 2, 2, 2],
+            cells: [[
+                MODERATOR_IRON_BLOCK,
+                MODERATOR_AIR,
+                MODERATOR_AIR,
+                MODERATOR_AIR,
+            ]; 4],
+            fuel_to_reactor: 2.4,
+        };
+        let iron = Design::try_new_moderated([5, 3, 5], 67, 1, 1, moderation)
+            .expect("the iron 5x3x5 forms");
+        let mut reactor = Reactor::new();
+        reactor.insert_ingots(&air, 4);
+        reactor.toggle();
+        run(&mut reactor, &air, 400);
+        assert_eq!(
+            (reactor.fuel, reactor.waste),
+            (3_989, 11),
+            "the air leg burned its predicted fuel before the swap"
+        );
+        run(&mut reactor, &iron, 300);
+        let before = reactor.energy;
+        run(&mut reactor, &iron, 100);
+        let average = (reactor.energy - before) / 100.0;
+        assert!(
+            (average - 295.366_970).abs() < 0.05,
+            "after the swap the reactor averaged {average} FE/t, not the predicted 295.37"
+        );
+        assert_eq!(
+            (reactor.fuel, reactor.waste),
+            (3_978, 22),
+            "800 ticks of burn in total, moderator or not"
+        );
+        assert!(
+            (reactor.reactor_heat - 216.594).abs() < 1.0,
+            "reactor heat {}",
+            reactor.reactor_heat
+        );
+        assert!(
+            (reactor.fuel_heat - 401.998).abs() < 1.0,
+            "fuel heat {}",
+            reactor.fuel_heat
         );
     }
 
