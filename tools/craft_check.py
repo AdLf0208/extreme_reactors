@@ -372,6 +372,24 @@ def main():
         "bigreactors:reinforced_reactorchargingportfe", 1, "bigreactors:reinforced_reactorpowertapfe_active",
     )
 
+    # --- the energizer charging port (0.2.13): shaped C2C/313/C2C ----------
+    check(
+        "energizer charging port: 4 casings + 2 iron + 2 redstone blocks + lapis block",
+        [
+            ("bigreactors:energizercasing", 4),
+            ("minecraft:iron_ingot", 2),
+            ("minecraft:redstone_block", 2),
+            ("minecraft:lapis_block", 1),
+        ],
+        [
+            ("bigreactors:energizercasing", every(100, 102, 106, 108)),
+            ("minecraft:iron_ingot", every(101, 107)),
+            ("minecraft:redstone_block", every(103, 105)),
+            ("minecraft:lapis_block", every(104)),
+        ],
+        "bigreactors:energizerchargingport_fe", 1, "minecraft:lapis_block",
+    )
+
     # --- controls: a wrong ingredient leaves the result empty -------------
     empty_control(
         "energizer casing with a stick where the gold block goes",

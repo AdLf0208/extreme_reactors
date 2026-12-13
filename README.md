@@ -14,10 +14,10 @@ One flat **`.hmod`** (`bigreactors.hmod`), the SDK format of 2026-11-18: content
 code in one package, so nothing else has to be installed.
 
 ```text
-horizon-mod.toml     the only manifest: id, version 0.2.12, api 0.2, the [native] pins
+horizon-mod.toml     the only manifest: id, version 0.2.13, api 0.2, the [native] pins
 Cargo.toml           one crate; the only dependency is horizon-mod-api from .horizon/sdk/
 src/lib.rs           the one #[mod_api::horizon_mod] impl Hooks (glue and Parts)
-src/runtime.rs       the pure reactor and energizer logic, 87 tests
+src/runtime.rs       the pure reactor and energizer logic, 91 tests
 assets/bigreactors/  carried blockstates, models, textures, item definitions and lang
 data/bigreactors/    carried block/item declarations, loot, recipes, a creative tab
 data/c/              the c:ingots/yellorium and c:ingots/graphite item tags
@@ -81,8 +81,16 @@ LICENSE, LICENSE-NOTICE.md, icon.png
   25,000 FE/t reinforced) through the item's `horizon:item_energy` handler and
   spends only what the item took; a full item ejects to the output slot, a
   right-click ejects by hand, and an item with no energy handler is left alone.
-- Carried content: the twenty blocks with their own models and textures, yellorium
-  and graphite ingots, fifteen shaped block recipes plus two shapeless glass
+- **Energizer charging port**: `energizerchargingportfe` is a shell part of the
+  energizer (its item is `energizerchargingport_fe`, as in the jar) with the same
+  input/output slots. While the energizer is active its master tick offers the
+  input item the gate charger rate — upstream's `WideAmount.MAX_VALUE`, so no
+  finite per-tick cap; the buffer and the item's own receive limit bound it —
+  spends only what the item took, and ejects a full item to the output slot. A
+  charging port in the interior or a reactor charging port in the shell refuses
+  the formation.
+- Carried content: the twenty-one blocks with their own models and textures, yellorium
+  and graphite ingots, sixteen shaped block recipes plus two shapeless glass
   recycles, graphite smelting/blasting from
   coal/charcoal, loot tables, the vanilla `minecraft:mineable/pickaxe` and
   `minecraft:needs_stone_tool` tags, a creative tab and English names.
@@ -97,7 +105,7 @@ until then).
 - The **turbine**, **reprocessor** and **fluidizer** multiblocks; the reinforced
   variant's fluid ports, passive tap and port recipes (steel-gated);
   **fluids** (coolants, steam, active cooling);
-  **ores/worldgen**; the energizer's charging and computer ports, and its cell
+  **ores/worldgen**; the energizer's computer port and its cell
   recipe (it needs the ore chain's crystals).
 - **Per-assembly insertion values** (one insertion for the whole reactor, as
   upstream's set-all; differing values per assembly are a gap), **fluid

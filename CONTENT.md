@@ -27,8 +27,8 @@ models and textures.
 
 | kind | files |
 |---|---|
-| blocks | reactor: `basic_reactorcasing`, `basic_reactorcontroller`, `basic_reactorfuelrod`, `basic_reactorcontrolrod`, `basic_reactorsolidaccessport`, `basic_reactorpowertapfe_active`, `basic_reactorglass`, `basic_reactorchargingportfe` (and the reinforced set); energizer: `energizercasing`, `energizercell`, `energizercontroller`, `energizerpowerportfe` |
-| items | `yellorium_ingot`, `graphite_ingot`, `energizerpowerport_fe` (the power port's item id; the block id has no underscore, as in the jar) |
+| blocks | reactor: `basic_reactorcasing`, `basic_reactorcontroller`, `basic_reactorfuelrod`, `basic_reactorcontrolrod`, `basic_reactorsolidaccessport`, `basic_reactorpowertapfe_active`, `basic_reactorglass`, `basic_reactorchargingportfe` (and the reinforced set); energizer: `energizercasing`, `energizercell`, `energizercontroller`, `energizerpowerportfe`, `energizerchargingportfe` |
+| items | `yellorium_ingot`, `graphite_ingot`, `energizerpowerport_fe` and `energizerchargingport_fe` (the ports' item ids; the block ids have no underscore, as in the jar) |
 | assets | the jar's blockstates and block models, their textures, 26.3 item definitions in `assets/bigreactors/items/`, `lang/en_us.json` (only the carried names), a creative tab |
 | data | `horizon/block/*.json` (templates), `horizon/item/*.json`, the 10 block loot tables, 9 block recipes, 4 graphite smelting/blasting recipes, `data/minecraft/tags/block/mineable/pickaxe.json` and `needs_stone_tool.json` |
 
@@ -87,6 +87,9 @@ expresses the same ingredients with direct item ids:
   turbine/reprocessor/fluidizer blocks, the fluids and the ores: other
   slices. (The reactor glass blocks were carried in 0.2.11 and the reactor
   charging ports in 0.2.12 as same-variant shell parts; their jar recipes
-  use `minecraft:glass` for the `c:glass_blocks` tag, per the table above.)
+  use `minecraft:glass` for the `c:glass_blocks` tag, per the table above.
+  The energizer charging port followed in 0.2.13 as an energizer shell part
+  with the same 1in/1out container; its jar recipe's `c:ingots/iron` and
+  `c:storage_blocks/redstone` become direct ids.)
 - **The Patchouli guide book** (`assets/bigreactors/patchouli_books/`):
   Patchouli is not ported.

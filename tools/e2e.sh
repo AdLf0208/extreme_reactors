@@ -86,6 +86,20 @@
 #     The delivered 0.2.11 package fails here: its charging-port ids are
 #     unknown. SELFTEST=chargingports flips the basic rate to the reinforced
 #     rate.
+#  P  energizer charging port (0.2.13): a 3x3x3 energizer with a charging
+#     port in place of a casing block forms at one cell and the unchanged
+#     capacity (683212743470724 FE parsed, "charging ports 1"); a reactor
+#     charging port in its shell and a charging port in its interior are
+#     refused and restore. A stone in the input slot takes no FE and a
+#     right-click ejects it. The exact fill runs only in the harness game:
+#     the gate rate is WideAmount.MAX_VALUE (no finite cap), so with the
+#     energizer charged past the battery's capacity and then cut off from
+#     its tap, a battery inserted while the energizer is off reads exactly
+#     0 FE, and one active tick fills it to exactly 600000 FE, ejects it,
+#     and drops the energizer buffer by exactly 600000 FE (all parsed).
+#     The delivered 0.2.12 package fails here: its energizer charging-port
+#     id is unknown. SELFTEST=energizerport flips the rate to a finite
+#     250 FE/t expectation.
 #
 # SELFTEST=1 flips the reactor's trajectory assertion; NEGATIVE=1 flips the
 # energizer's capacity assertion; PEAK_NEGATIVE=1 expects one fresh scan past the
@@ -215,9 +229,9 @@ arena() {
         fi
     done
     [ "$loaded" = true ] || fail "the End arena chunk never loaded"
-    end "fill 95 100 -24 138 100 24 minecraft:stone" >/dev/null
+    end "fill 95 100 -24 146 100 24 minecraft:stone" >/dev/null
     ctl wait 6 >/dev/null
-    end "fill 95 101 -24 138 112 24 minecraft:air" >/dev/null
+    end "fill 95 101 -24 146 112 24 minecraft:air" >/dev/null
     ctl wait 6 >/dev/null
     end "kill @e[type=!player]" >/dev/null
     end "tp @s 99.5 101 1.5" >/dev/null
@@ -277,7 +291,7 @@ build_energizer5() { # X0 Y0 Z0
 click_from() { # PX PY PZ X Y Z FACE
     end "tp @s $1 $2 $3" >/dev/null
     ctl wait 5
-    ctl look-at-block $4 $5 $6 $7 >/dev/null
+    ctl look-at-block $4 $5 $6 $7 >/dev/null 2>&1 || true
     ctl interact $4 $5 $6 $7 >/dev/null || fail "the block at $4,$5,$6 did not take a right click on its $7 face"
     ctl wait 5
 }
@@ -372,7 +386,7 @@ arena
 # is how the red proof against the delivered 0.2.4 package was taken, and how a single
 # phase is re-run while fixing it. A normal leg runs every phase.
 want() {
-    case " ${PHASES:-G H I J K L M N O} " in
+    case " ${PHASES:-G H I J K L M N O P} " in
         *" $1 "*) return 0 ;;
         *) return 1 ;;
     esac
@@ -438,6 +452,28 @@ ctl wait 4
     || fail "the power port item placed '$(block_name 120 101 22)', not the block"
 echo "  the power port item places bigreactors:energizerpowerportfe"
 
+# The energizer charging port's item id is likewise `energizerchargingport_fe`
+# while its block id is `energizerchargingportfe`.
+ctl command "clear @s" >/dev/null
+ctl give bigreactors:energizerchargingport_fe 1 >/dev/null || fail "give the energizer charging port item failed"
+ctl wait 3
+[ "$(inventory_count bigreactors:energizerchargingport_fe)" -ge 1 ] || fail "the energizer charging port item is missing"
+echo "  bigreactors:energizerchargingport_fe is give-able"
+
+ctl command "clear @s" >/dev/null
+ctl give bigreactors:energizerchargingport_fe 1 >/dev/null
+ctl wait 4
+end "tp @s 121.5 101 22.5" >/dev/null
+ctl wait 3
+ctl look-at 122 101 22 >/dev/null
+ctl select bigreactors:energizerchargingport_fe >/dev/null
+ctl place 122 101 22 --item bigreactors:energizerchargingport_fe >/dev/null \
+    || fail "the energizer charging port item did not place"
+ctl wait 4
+[ "$(block_name 122 101 22)" = "bigreactors:energizerchargingportfe" ] \
+    || fail "the energizer charging port item placed '$(block_name 122 101 22)', not the block"
+echo "  the energizer charging port item places bigreactors:energizerchargingportfe"
+
 # An unknown id is refused, and the world is unchanged.
 end "setblock 121 101 22 bigreactors:not_a_block" >/dev/null 2>&1 || true
 ctl wait 3
@@ -454,7 +490,7 @@ ctl command "clear @s" >/dev/null
 # ---------------------------------------------------------------------------
 # B. Recipes: all nine shaped recipes, the two controls, the four cooking ones
 # ---------------------------------------------------------------------------
-echo "== B1: the fifteen carried shaped recipes in a real crafting table =="
+echo "== B1: the sixteen carried shaped recipes in a real crafting table =="
 place 118 101 "$CONTENT_Z" minecraft:crafting_table
 end "tp @s 117.5 101 10.5" >/dev/null
 ctl wait 4
@@ -503,6 +539,7 @@ for id in "${BLOCKS[@]}"; do
     i=$((i + 1))
 done
 place 120 101 22 bigreactors:energizerpowerportfe
+place 122 101 22 bigreactors:energizerchargingportfe
 end "tp @s 119.5 101 13.5" >/dev/null
 ctl wait 10
 i=0
@@ -522,7 +559,13 @@ ctl look-at-block 120 101 22 >/dev/null 2>&1 || true
 reply=$(ctl break 120 101 22) || fail "cannot break the power port: $reply"
 got=$(jq -r '.drops["bigreactors:energizerpowerport_fe"] // 0' <<<"$reply")
 [ "$got" -ge 1 ] || fail "the power port dropped $got of its item: $reply"
-echo "  ${#BLOCKS[@]} + 1 blocks each dropped their item"
+end "tp @s 121.5 101 21.5" >/dev/null
+ctl wait 10
+ctl look-at-block 122 101 22 >/dev/null 2>&1 || true
+reply=$(ctl break 122 101 22) || fail "cannot break the energizer charging port: $reply"
+got=$(jq -r '.drops["bigreactors:energizerchargingport_fe"] // 0' <<<"$reply")
+[ "$got" -ge 1 ] || fail "the energizer charging port dropped $got of its item: $reply"
+echo "  ${#BLOCKS[@]} + 2 blocks each dropped their item"
 ctl command "gamemode creative @s" >/dev/null
 ctl command "clear @s" >/dev/null
 ctl wait 3
@@ -828,14 +871,14 @@ echo "== E8: an unrelated break leaves a formed energizer's readout unchanged ==
 # stripped, because the clock moves between the two reads.
 line=$(status $EA_CONTROLLER)
 echo "  before: $line"
-before_formation=$(sed -E 's/, t=[0-9]+, scans=[0-9]+, visits=[0-9]+$//' <<<"$line")
+before_formation=$(sed -E 's/, t=[0-9]+, scans=[0-9]+, visits=[0-9]+, charging ports [0-9]+$//' <<<"$line")
 # The floor two blocks north of the shell: outside the box and its one-block ring.
 end "setblock 100 100 -5 minecraft:air" >/dev/null
 ctl wait 20
 [ "$(block_name 100 100 -5)" = "minecraft:air" ] || fail "the unrelated block was not broken"
 line=$(status $EA_CONTROLLER)
 echo "  after an unrelated break: $line"
-after_formation=$(sed -E 's/, t=[0-9]+, scans=[0-9]+, visits=[0-9]+$//' <<<"$line")
+after_formation=$(sed -E 's/, t=[0-9]+, scans=[0-9]+, visits=[0-9]+, charging ports [0-9]+$//' <<<"$line")
 [ "$after_formation" = "$before_formation" ] \
     || fail "an unrelated break changed the energizer's readout: '$before_formation' -> '$after_formation'"
 
@@ -2176,4 +2219,218 @@ else
 fi
 fi
 
-echo "PASS: every carried block and item is give-able and place-able, an unknown id is refused, all fifteen shaped recipes and the two shapeless glass-to-casing recycles craft with their declared id and count and consume their ingredients (two wrong-ingredient controls stay empty), the four graphite cooking recipes produce graphite, every block drops itself, the 3x3x3 reactor forms and holds the upstream 126.8 FE/t and 0.028 mB/t with a working tap and a receive face, and a 3x3x3 energizer forms at 683212743470724 FE, refuses FE while off, charges from the reactor's tap when on, pushes its FE into the reactor through its output port, scales to 27x at 5x5x5, stops pushing when switched off, and keeps its readout across an unrelated break while a broken shell is re-proven, one energizer serves two adjacent reactors, and a tick that invalidates five machines runs only the budgeted four fresh scans while a status read outside a tick still scans, a tank with room for one ingot keeps the other three of a stack in the port, a machine rebuilt smaller leaves its detached old port inert while the new one still passes FE, a two-controller machine serves each port once a tick and none while off, a two-controller reactor simulates once at ~126.8 FE/t and ~0.028 mB/t read from both controllers, insertion 50 steadies at the predicted ~90.3 FE/t with halved burn, 100 stops fuel use while stored heat radiates, 0 reproduces 126.8 FE/t, and solid moderators in the crossed cells move a 5x3x5 from the predicted air-only ~145.8 FE/t to the predicted iron ~295.4 FE/t at the same fuel burn, and the reinforced variant forms a 3x3x3 holding 810000 FE (30000 x 27 x 1.0) and steadies at the predicted ~158.5 FE/t with the same heats and burn, reactor glass panels in basic and reinforced shells form at 27 parts with unchanged capacities (216000 and 810000 FE) and the unchanged steady rates, wrong-variant glass and interior glass are refused with their exact unformed readouts, charging ports in basic and reinforced shells form at 27 parts with unchanged capacities (216000 and 810000 FE), wrong-variant charging ports are refused and restore, a stone in a charging port takes no FE and ejects to the output slot, and in the harness game a battery gains exactly 250 FE/t from a basic port and 25,000 FE/t from a reinforced port and ejects full to the output slot at exactly its capacity, while the basic 3x3x3 in the same run still makes 126.8 FE/t"
+# ---------------------------------------------------------------------------
+# P. Energizer charging port (0.2.13): shell part, uncapped gate rate
+# ---------------------------------------------------------------------------
+if want P; then
+echo "== P: energizer charging port (gate rate WideAmount.MAX_VALUE, no finite cap) =="
+# A chargeable item exists only in the harness game (the harness copy
+# registers bigreactors:test_battery; the shipped package registers none).
+# This phase proves formation, capacity and refusals on the shipped game
+# either way; the exact fill runs only with the battery present.
+P_BATTERY=0
+ctl command "clear @s" >/dev/null
+if ctl give bigreactors:test_battery 1 >/dev/null 2>&1; then
+    ctl wait 3
+    if [ "$(inventory_count bigreactors:test_battery)" -ge 1 ]; then
+        P_BATTERY=1
+    fi
+fi
+echo "  harness battery present: $P_BATTERY"
+ctl command "clear @s" >/dev/null
+
+PX0=141
+PZ0=-12
+P_CONTROLLER="$((PX0 + 2)) $((Y0 + 1)) $((PZ0 + 1))"
+P_CHARGE="$((PX0 + 1)) $((Y0 + 1)) $PZ0"
+P_CELL="$((PX0 + 1)) $((Y0 + 1)) $((PZ0 + 1))"
+P_INPORT="$PX0 $((Y0 + 1)) $((PZ0 + 1))"
+build_energizer3 "$PX0" "$Y0" "$PZ0"
+place $P_CONTROLLER bigreactors:energizercontroller
+place $P_INPORT bigreactors:energizerpowerportfe
+place $P_CHARGE bigreactors:energizerchargingportfe
+ctl wait 8
+line=$(status $P_CONTROLLER)
+echo "  energizer: $line"
+case "$line" in
+    *"formed 3x3x3, 1 cells"*) ;;
+    *) fail "the energizer with a charging port did not form: $line" ;;
+esac
+case "$line" in
+    *"charging ports 1"*) ;;
+    *) fail "the energizer does not read one charging port: $line" ;;
+esac
+[ "$(capacity_of "$line")" = 683212743470724 ] \
+    || fail "the energizer charging-port capacity is $(capacity_of "$line"), not 683212743470724 (one cell, the port counts as a shell part): $line"
+echo "  capacity 683212743470724 FE (one cell), the charging port counts as a part"
+cline=$(status $P_CHARGE)
+echo "  energizer charging port: $cline"
+case "$cline" in
+    *"Energizer Charging Port at ${P_CHARGE// /,}: empty, out empty, rate unlimited FE/t"*) ;;
+    *) fail "the energizer charging port readout is wrong: $cline" ;;
+esac
+
+echo "  -- a reactor charging port in the energizer shell is refused (wrong machine)"
+place $P_CHARGE bigreactors:basic_reactorchargingportfe
+ctl wait 8
+line=$(status $P_CONTROLLER)
+echo "  after the wrong-machine swap: $line"
+case "$line" in
+    *"not formed (the shell has a hole in it)"*) ;;
+    *) fail "a reactor charging port formed the energizer shell (or refused differently): $line" ;;
+esac
+place $P_CHARGE bigreactors:energizerchargingportfe
+ctl wait 8
+line=$(status $P_CONTROLLER)
+echo "  after restoring the energizer charging port: $line"
+case "$line" in
+    *"formed 3x3x3, 1 cells"*) ;;
+    *) fail "the energizer charging port did not form again after the restore: $line" ;;
+esac
+[ "$(capacity_of "$line")" = 683212743470724 ] \
+    || fail "the restored energizer capacity is $(capacity_of "$line"), not 683212743470724: $line"
+
+echo "  -- a charging port in the interior is refused (cells only inside)"
+place $P_CELL bigreactors:energizerchargingportfe
+ctl wait 8
+line=$(status $P_CONTROLLER)
+echo "  after the interior swap: $line"
+case "$line" in
+    *"not formed (the interior must be filled with energy cells)"*) ;;
+    *) fail "an interior charging port formed (or refused differently): $line" ;;
+esac
+place $P_CELL bigreactors:energizercell
+ctl wait 8
+line=$(status $P_CONTROLLER)
+echo "  after restoring the cell: $line"
+case "$line" in
+    *"formed 3x3x3, 1 cells"*) ;;
+    *) fail "the energizer did not form again after the cell restore: $line" ;;
+esac
+
+if [ "$P_BATTERY" = 1 ]; then
+    echo "  -- harness battery: charge the energizer past the battery capacity, cut the tap, exact fill"
+    # A basic reactor west of the energizer; its tap stands against the
+    # energizer's input power port and charges the buffer while both are on.
+    RX0=138
+    RZ0=-12
+    # The controller is the box's west-middle cell so its west face is free
+    # for the click (the energizer stands against the reactor's east face).
+    R_CONTROLLER="$RX0 $((Y0 + 1)) $((RZ0 + 1))"
+    R_TAP="$((RX0 + 2)) $((Y0 + 1)) $((RZ0 + 1))"
+    R_PORT="$((RX0 + 1)) $((Y0 + 1)) $((RZ0 + 2))"
+    R_FUEL="$((RX0 + 1)) $((Y0 + 1)) $((RZ0 + 1))"
+    for y in "$Y0" $((Y0 + 1)) $((Y0 + 2)); do
+        fill_box "$RX0" "$y" "$RZ0" "$((RX0 + 2))" "$y" "$((RZ0 + 2))" bigreactors:basic_reactorcasing
+    done
+    place $R_TAP bigreactors:basic_reactorpowertapfe_active
+    place $R_FUEL bigreactors:basic_reactorfuelrod
+    place "$((RX0 + 1))" $((Y0 + 2)) "$((RZ0 + 1))" bigreactors:basic_reactorcontrolrod
+    place $R_CONTROLLER bigreactors:basic_reactorcontroller
+    place $R_PORT bigreactors:basic_reactorsolidaccessport
+    ctl container $R_PORT bigreactors:yellorium_ingot 4 >/dev/null
+    ctl wait 8
+    line=$(status $R_CONTROLLER)
+    echo "  charger reactor fuelled: $line"
+    [ "$(fuel_of "$line")" = 4000 ] || fail "the charger reactor tank did not take 4,000 mB: $line"
+    click_from "$((RX0 - 2)).5" 101 "$((RZ0 + 1)).5" $R_CONTROLLER west
+    line=$(status $R_CONTROLLER)
+    echo "  charger reactor switched on: $line"
+    [ "$(active_of "$line")" = true ] || fail "the charger reactor did not switch on: $line"
+    click_from "$((PX0 + 3)).5" 101 "$((PZ0 + 1)).5" $P_CONTROLLER east
+    line=$(status $P_CONTROLLER)
+    echo "  energizer switched on: $line"
+    [ "$(active_of "$line")" = true ] || fail "the phase-P energizer did not switch on: $line"
+    p_e=0
+    for _ in $(seq 1 16); do
+        ctl wait 500
+        line=$(status $P_CONTROLLER)
+        p_e=$(energy_of "$line")
+        echo "  charging up: energizer holds $p_e FE"
+        [ -n "$p_e" ] && [ "$p_e" -ge 700000 ] && break
+    done
+    [ -n "$p_e" ] && [ "$p_e" -ge 700000 ] \
+        || fail "the energizer never charged past the battery capacity (holds $p_e FE): $line"
+    # Cut the tap: from here the energizer buffer can only fall, by exactly
+    # what the battery takes.
+    echo "  cutting the tap at $R_TAP"
+    place $R_TAP minecraft:stone
+    echo "  tap cut; switching the energizer off"
+    click_from "$((PX0 + 3)).5" 101 "$((PZ0 + 1)).5" $P_CONTROLLER east
+    echo "  energizer off-click done"
+    line=$(status $P_CONTROLLER)
+    echo "  energizer switched off, tap cut: $line"
+    [ "$(active_of "$line")" = false ] || fail "the phase-P energizer did not switch off: $line"
+
+    echo "  -- off gate: a battery in an off energizer reads exactly 0 FE"
+    ctl container $P_CHARGE bigreactors:test_battery 1 >/dev/null
+    ctl wait 20
+    cline=$(status $P_CHARGE)
+    echo "  energizer charging port: $cline"
+    p_amt0=$(charge_of "$cline")
+    p_t0=$(field "$cline" "t=")
+    [ "$p_amt0" = 0 ] || fail "the battery shows $p_amt0 FE in an off energizer, not exactly 0: $cline"
+    line=$(status $P_CONTROLLER)
+    p_e0=$(energy_of "$line")
+    echo "  energizer buffer before the fill: $p_e0 FE"
+
+    echo "  -- on: one tick at the uncapped gate rate fills and ejects it at exactly 600000 FE"
+    click_from "$((PX0 + 3)).5" 101 "$((PZ0 + 1)).5" $P_CONTROLLER east
+    ctl wait 3
+    cline=$(status $P_CHARGE)
+    echo "  energizer charging port: $cline"
+    case "$cline" in
+        *"Energizer Charging Port at ${P_CHARGE// /,}: empty, out bigreactors:test_battery x1, 600000/600000 FE"*) ;;
+        *) fail "the full battery was not ejected at exactly 600000 FE: $cline" ;;
+    esac
+    p_t1=$(field "$cline" "t=")
+    p_dt=$((p_t1 - p_t0))
+    p_rate=4294967295
+    if [ "${SELFTEST:-}" = "energizerport" ]; then
+        echo "  SELFTEST=energizerport: expecting a finite 250 FE/t rate (this must fail)"
+        p_rate=250
+    fi
+    p_expected=$((p_rate * p_dt))
+    [ "$p_expected" -gt 600000 ] && p_expected=600000
+    echo "  $p_dt ticks: battery 0 -> 600000 FE (+600000; expected $p_expected at $p_rate FE/t, capped at the 600000 FE room)"
+    [ "$p_dt" -ge 1 ] || fail "the fill window has no tick in it (t $p_t0 -> $p_t1): $cline"
+    [ "$p_expected" -eq 600000 ] \
+        || fail "the energizer moved 600000 FE in $p_dt ticks, not exactly $p_rate FE/t (expected $p_expected): $cline"
+    line=$(status $P_CONTROLLER)
+    p_e1=$(energy_of "$line")
+    echo "  energizer buffer after the fill: $p_e1 FE"
+    [ "$p_e1" -eq $((p_e0 - 600000 )) ] \
+        || fail "the energizer buffer fell to $p_e1 FE, not exactly 600000 below $p_e0: $line"
+    echo "  full battery ejected at exactly 600000 FE; energizer buffer $p_e0 -> $p_e1 FE (-600000)"
+
+    echo "  -- stone control beside the full battery: left uncharged, nothing moves"
+    ctl container $P_CHARGE minecraft:stone 1 >/dev/null
+    ctl wait 20
+    cline=$(status $P_CHARGE)
+    echo "  energizer charging port: $cline"
+    case "$cline" in
+        *"minecraft:stone x1, no energy buffer, out bigreactors:test_battery x1, 600000/600000 FE"*) ;;
+        *) fail "the stone was not left uncharged in the energizer input slot (or the full battery moved): $cline" ;;
+    esac
+else
+    echo "  -- stone control: no energy buffer, no FE taken, right-click ejects"
+    ctl container $P_CHARGE minecraft:stone 1 >/dev/null
+    ctl wait 20
+    cline=$(status $P_CHARGE)
+    echo "  energizer charging port: $cline"
+    case "$cline" in
+        *"minecraft:stone x1, no energy buffer, out empty, rate unlimited FE/t"*) ;;
+        *) fail "the stone was not left uncharged in the energizer input slot: $cline" ;;
+    esac
+    click_from "$((PX0 + 1)).5" 101 "$((PZ0 - 1)).5" $P_CHARGE north
+    cline=$(status $P_CHARGE)
+    echo "  after the eject click: $cline"
+    case "$cline" in
+        *"empty, out minecraft:stone x1, no energy buffer"*) ;;
+        *) fail "the eject click did not move the stone to the output slot: $cline" ;;
+    esac
+    echo "  stone ejected to the output slot, energizer buffer untouched by the stone"
+fi
+fi
+
+echo "PASS: every carried block and item is give-able and place-able, an unknown id is refused, all sixteen shaped recipes and the two shapeless glass-to-casing recycles craft with their declared id and count and consume their ingredients (two wrong-ingredient controls stay empty), the four graphite cooking recipes produce graphite, every block drops itself, the 3x3x3 reactor forms and holds the upstream 126.8 FE/t and 0.028 mB/t with a working tap and a receive face, and a 3x3x3 energizer forms at 683212743470724 FE, refuses FE while off, charges from the reactor's tap when on, pushes its FE into the reactor through its output port, scales to 27x at 5x5x5, stops pushing when switched off, and keeps its readout across an unrelated break while a broken shell is re-proven, one energizer serves two adjacent reactors, and a tick that invalidates five machines runs only the budgeted four fresh scans while a status read outside a tick still scans, a tank with room for one ingot keeps the other three of a stack in the port, a machine rebuilt smaller leaves its detached old port inert while the new one still passes FE, a two-controller machine serves each port once a tick and none while off, a two-controller reactor simulates once at ~126.8 FE/t and ~0.028 mB/t read from both controllers, insertion 50 steadies at the predicted ~90.3 FE/t with halved burn, 100 stops fuel use while stored heat radiates, 0 reproduces 126.8 FE/t, and solid moderators in the crossed cells move a 5x3x5 from the predicted air-only ~145.8 FE/t to the predicted iron ~295.4 FE/t at the same fuel burn, and the reinforced variant forms a 3x3x3 holding 810000 FE (30000 x 27 x 1.0) and steadies at the predicted ~158.5 FE/t with the same heats and burn, reactor glass panels in basic and reinforced shells form at 27 parts with unchanged capacities (216000 and 810000 FE) and the unchanged steady rates, wrong-variant glass and interior glass are refused with their exact unformed readouts, charging ports in basic and reinforced shells form at 27 parts with unchanged capacities (216000 and 810000 FE), wrong-variant charging ports are refused and restore, a stone in a charging port takes no FE and ejects to the output slot, and in the harness game a battery gains exactly 250 FE/t from a basic port and 25,000 FE/t from a reinforced port and ejects full to the output slot at exactly its capacity, an energizer with a charging port in its shell forms at 683212743470724 FE with the port counted as a part, a wrong-machine charging port and an interior charging port are refused and restore, a stone in the energizer charging port takes no FE and ejects to the output slot, and in the harness game a battery in an off energizer reads exactly 0 FE while one active tick at the uncapped gate rate fills and ejects it at exactly 600000 FE as the energizer buffer falls by exactly 600000 FE, while the basic 3x3x3 in the same run still makes 126.8 FE/t"

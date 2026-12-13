@@ -1,11 +1,11 @@
-# Package receipt — bigreactors 0.2.12
+# Package receipt — bigreactors 0.2.13
 
 | field | value |
 |---|---|
-| version | `0.2.12` |
+| version | `0.2.13` |
 | file | `bigreactors.hmod` |
-| bytes | 136,613 |
-| sha256 | `7af265ca79f2639a80481536e746f2515b0a0692a3202ffe569ec5504bf6ff72` |
+| bytes | 142,459 |
+| sha256 | `744076ceb61e39d2b6a4035c56c0e7d882178a2dcd6568a250a564e27a41066d` |
 | source | this tag — the tree here is the source that produced the archive |
 | game | 26.3 |
 | horizon | `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` |

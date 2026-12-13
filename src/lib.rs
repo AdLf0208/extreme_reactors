@@ -73,6 +73,9 @@ const ENERGIZER_CASING: &str = "bigreactors:energizercasing";
 const ENERGIZER_CELL: &str = "bigreactors:energizercell";
 const ENERGIZER_CONTROLLER: &str = "bigreactors:energizercontroller";
 const ENERGIZER_PORT: &str = "bigreactors:energizerpowerportfe";
+/// The energizer's item charger (`EnergizerPartType.ChargingPortFE`; the item
+/// id is `energizerchargingport_fe`, as the jar declares both).
+const ENERGIZER_CHARGE_PORT: &str = "bigreactors:energizerchargingportfe";
 
 /// A tap position queued for this tick's energy moves. A ticked block entity is out of the
 /// world, so its own tick cannot hand FE to a neighbour; `level_tick_post` can.
@@ -589,6 +592,7 @@ fn scan_energizer(
     // whole machine, so a port's capability call is a cache hit, not a scan.
     let mut speaks_for = shape.controllers.clone();
     speaks_for.extend_from_slice(&shape.ports);
+    speaks_for.extend_from_slice(&shape.charging_ports);
     Ok((EnergizerFormed { design, shape }, min, max, speaks_for))
 }
 
@@ -629,6 +633,10 @@ impl Hooks for Mod {
         };
         r.block_container(&charge_port, charging_container());
         r.block_container(&r_charge_port, charging_container());
+        // The energizer's charging port carries the same 1in/1out handler
+        // inventories (`IChargingPortHandler.create(system, this, 1, 1)`).
+        let energizer_charge_port = r.block_key(ENERGIZER_CHARGE_PORT);
+        r.block_container(&energizer_charge_port, charging_container());
         // Upstream's active tap only gives; every face may drain it. Each
         // variant's tap buffers one tick of its own extraction rate
         // (basic 50,000 FE/t, reinforced 50,000,000 FE/t).
@@ -657,6 +665,14 @@ impl Hooks for Mod {
         r.block_entity_part(&energizer_controller, EnergizerControllerPart)
             .expect("a block entity type this mod declares takes its own part");
         r.block_entity_part(&energizer_port_kind, EnergizerPortPart)
+            .expect("a block entity type this mod declares takes its own part");
+        // The energizer charging port's block entity holds its two slots; the
+        // master controller charges them, as the reactor's master does.
+        let energizer_charging_kind = r
+            .block_entity_type(ENERGIZER_CHARGE_PORT)
+            .blocks(&[ENERGIZER_CHARGE_PORT])
+            .build();
+        r.block_entity_part(&energizer_charging_kind, ChargingPortPart)
             .expect("a block entity type this mod declares takes its own part");
         r.block_capability(&ENERGY, &energizer_port, |_host, at, _state, entity| {
             entity.map(|_| Box::new(PortEnergy { at }) as Box<dyn EnergyHandler>)
@@ -853,7 +869,7 @@ impl Hooks for Mod {
                 }
                 format!("Power port is {direction}")
             }
-            CHARGE_PORT | R_CHARGE_PORT => {
+            CHARGE_PORT | R_CHARGE_PORT | ENERGIZER_CHARGE_PORT => {
                 // Upstream's GUI eject button: the input item moves to the
                 // output slot (or stays if that slot is taken).
                 if eject_charged(host, level, pos) {
@@ -1215,6 +1231,11 @@ fn energizer_tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_
         )
     };
     record_visits(key, master, visits);
+    // The charging ports are output ports: after the power-port pushes,
+    // upstream's `distributeEnergyEqually` offers the stored buffer to them
+    // (only while active — `updateServer` gates on it, and `charge_offer`
+    // is 0 while off, so an off machine neither charges nor ejects).
+    charge_energizer_ports(host, level, &formed.shape.charging_ports, &mut energizer);
     store_energizer(&mut event.entity.nbt, &energizer);
 }
 
@@ -1486,10 +1507,12 @@ fn machine_at(host: &dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> Result<M
 }
 
 /// Whether the current formation speaks for `pos`: it is one of the machine's
-/// controllers or one of its power ports. Nothing a port remembers about a controller it
-/// used to belong to is evidence.
+/// controllers, one of its power ports or one of its charging ports. Nothing a port
+/// remembers about a controller it used to belong to is evidence.
 fn in_formation(shape: &EnergizerShape, pos: [i32; 3]) -> bool {
-    shape.controllers.contains(&pos) || shape.contains_port(pos)
+    shape.controllers.contains(&pos)
+        || shape.contains_port(pos)
+        || shape.contains_charging_port(pos)
 }
 
 // ---------------------------------------------------------------------------
@@ -1622,6 +1645,7 @@ fn energizer_part_of(name: &str) -> Option<EnergizerPart> {
         ENERGIZER_CELL => EnergizerPart::Cell,
         ENERGIZER_CONTROLLER => EnergizerPart::Controller,
         ENERGIZER_PORT => EnergizerPart::PowerPort,
+        ENERGIZER_CHARGE_PORT => EnergizerPart::ChargingPort,
         _ => return None,
     })
 }
@@ -1779,34 +1803,65 @@ fn charge_ports(
         if offer == 0 {
             continue;
         }
-        let place = ItemPlace::BlockEntity {
-            level,
-            pos: *port,
-            side: None,
-            slot: CHARGE_INPUT_SLOT,
-        };
-        let Some(handler) = place.capability(host, &ITEM_ENERGY) else {
-            continue;
-        };
-        if handler.amount(host) >= handler.capacity(host) {
-            eject_charged(host, level, *port);
-            continue;
-        }
-        let moved = host
-            .transaction(|host, tx| -> Result<u32, ()> { Ok(handler.insert(host, tx, offer)) })
-            .unwrap_or(0);
-        if moved == 0 {
-            eject_charged(host, level, *port);
-            continue;
-        }
+        let moved = charge_one(host, level, *port, offer);
         reactor.energy -= f64::from(moved);
-        let full = place
-            .capability(host, &ITEM_ENERGY)
-            .is_some_and(|handler| handler.amount(host) >= handler.capacity(host));
-        if full {
-            eject_charged(host, level, *port);
-        }
     }
+}
+
+/// One tick of the energizer's charging ports: each offers its input item
+/// the gate rate ([`Energizer::charge_offer`]: `WideAmount.MAX_VALUE`
+/// saturated, so the buffer and the item's own receive limit bound it),
+/// spending only what the item took. An inactive machine offers 0 and does
+/// nothing — upstream distributes only while active.
+fn charge_energizer_ports(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    ports: &[[i32; 3]],
+    energizer: &mut Energizer,
+) {
+    for port in ports {
+        let offer = energizer.charge_offer();
+        if offer == 0 {
+            continue;
+        }
+        let moved = charge_one(host, level, *port, offer);
+        energizer.energy = energizer.energy.saturating_sub(u64::from(moved));
+    }
+}
+
+/// Charge one port's input item by up to `offer` FE through its item energy
+/// handler, ejecting a full (or refusing) item to the output slot. Returns
+/// what the item actually took — the only amount the caller spends upstream's
+/// offered-transfer defect (gate log) aside. An item with no energy handler
+/// is left alone.
+fn charge_one(host: &mut dyn ServerHost, level: LevelRef, port: [i32; 3], offer: u32) -> u32 {
+    let place = ItemPlace::BlockEntity {
+        level,
+        pos: port,
+        side: None,
+        slot: CHARGE_INPUT_SLOT,
+    };
+    let Some(handler) = place.capability(host, &ITEM_ENERGY) else {
+        return 0;
+    };
+    if handler.amount(host) >= handler.capacity(host) {
+        eject_charged(host, level, port);
+        return 0;
+    }
+    let moved = host
+        .transaction(|host, tx| -> Result<u32, ()> { Ok(handler.insert(host, tx, offer)) })
+        .unwrap_or(0);
+    if moved == 0 {
+        eject_charged(host, level, port);
+        return 0;
+    }
+    let full = place
+        .capability(host, &ITEM_ENERGY)
+        .is_some_and(|handler| handler.amount(host) >= handler.capacity(host));
+    if full {
+        eject_charged(host, level, port);
+    }
+    moved
 }
 
 /// Upstream's `eject`: the input slot's stack moves to the first empty output
@@ -2134,7 +2189,7 @@ fn status_text(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
                     let visits =
                         level_key(host, level).map_or(0, |key| visits_of(key, machine.master));
                     format!(
-                        "Energizer at {},{},{}: formed {}x{}x{}, {} cells, {}/{} FE, active {}, t={}, scans={}, visits={}",
+                        "Energizer at {},{},{}: formed {}x{}x{}, {} cells, {}/{} FE, active {}, t={}, scans={}, visits={}, charging ports {}",
                         pos[0],
                         pos[1],
                         pos[2],
@@ -2147,7 +2202,8 @@ fn status_text(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
                         energizer.active,
                         time,
                         scans,
-                        visits
+                        visits,
+                        machine.formed.shape.charging_ports.len()
                     )
                 }
                 Err(reason) => format!(
@@ -2161,6 +2217,15 @@ fn status_text(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
                 ),
             }
         }
+        ENERGIZER_CHARGE_PORT => format!(
+            "Energizer Charging Port at {},{},{}: {}, out {}, rate unlimited FE/t, t={}",
+            pos[0],
+            pos[1],
+            pos[2],
+            charge_slot_text(host, level, pos, CHARGE_INPUT_SLOT),
+            charge_slot_text(host, level, pos, CHARGE_OUTPUT_SLOT),
+            time
+        ),
         ENERGIZER_PORT => {
             let direction = read_direction(&data);
             match machine_at(host, level, pos) {
@@ -2713,6 +2778,24 @@ mod tests {
     }
 
     #[test]
+    fn the_energizer_charging_port_is_an_energizer_part_only() {
+        assert_eq!(
+            energizer_part_of(ENERGIZER_CHARGE_PORT),
+            Some(EnergizerPart::ChargingPort)
+        );
+        assert_eq!(
+            part_of(ENERGIZER_CHARGE_PORT),
+            None,
+            "the energizer charging port is not a reactor part"
+        );
+        assert_eq!(
+            energizer_part_of(CHARGE_PORT),
+            None,
+            "a reactor charging port is not an energizer part (wrong-machine shell reads as a hole)"
+        );
+    }
+
+    #[test]
     fn a_stored_energizer_reads_back() {
         let mut nbt = Compound::new();
         let mut energizer = Energizer::new();
@@ -2886,6 +2969,7 @@ mod tests {
             interior_volume: 27,
             controllers: vec![[0, 2, 2]],
             ports: vec![[4, 2, 2]],
+            charging_ports: Vec::new(),
         }
     }
 
@@ -2909,6 +2993,7 @@ mod tests {
             interior_volume: 1,
             controllers: vec![[0, 2, 2]],
             ports: vec![[2, 2, 2]],
+            charging_ports: Vec::new(),
         };
         assert_eq!(small.master_controller(), big.master_controller());
         assert!(

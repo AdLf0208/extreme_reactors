@@ -1012,6 +1012,16 @@ fn shell_face(pos: [i32; 3], min: [i32; 3], max: [i32; 3]) -> Option<usize> {
 /// FE held per block of interior volume (upstream `EnergizerVariant`:
 /// `WideAmount.MAX_VALUE / (32 - 2)³`, an unsigned 64-bit amount).
 pub const CAPACITY_PER_BLOCK: u64 = u64::MAX / 27_000;
+/// The energizer's charger rate (upstream `EnergizerVariant.getChargerMaxRate`,
+/// identical in 2.4.9 and 2.4.27): it returns
+/// `getMaxEnergyExtractionRate().doubleValue()`, and that rate is
+/// `WideAmount.MAX_VALUE` — so the energizer charges an item with no finite
+/// per-tick cap (the buffer and the item's own receive limit are the only
+/// bounds). Upstream never calls the getter (zero callers in 2.4.27; the
+/// charging port's own transfer rate is likewise `MAX_VALUE`); the port
+/// applies the gate rate as the per-port cap, saturated to `u32` because the
+/// item-energy capability moves whole FE in a `u32`.
+pub const ENERGIZER_CHARGER_RATE: u32 = u32::MAX;
 /// The energizer's largest side (upstream `MULTIBLOCK_MAX_SIZE`).
 pub const ENERGIZER_MAX_SIDE: i32 = 32;
 /// The fewest shell parts a whole energizer has (upstream `getMinimumPartsCount`).
@@ -1059,6 +1069,9 @@ pub enum EnergizerPart {
     Controller,
     /// The FE face.
     PowerPort,
+    /// The item charger face (`EnergizerPartType.ChargingPortFE`): a shell
+    /// part on the master tick, like the reactor's charging port.
+    ChargingPort,
 }
 
 /// Why a box is not an energizer. The text is what a player is told.
@@ -1098,6 +1111,8 @@ pub struct EnergizerShape {
     pub interior_volume: u32,
     pub controllers: Vec<[i32; 3]>,
     pub ports: Vec<[i32; 3]>,
+    /// The shell's charging ports, served by the master tick's charge pass.
+    pub charging_ports: Vec<[i32; 3]>,
 }
 
 impl EnergizerShape {
@@ -1120,6 +1135,13 @@ impl EnergizerShape {
     #[must_use]
     pub fn contains_port(&self, pos: [i32; 3]) -> bool {
         self.ports.contains(&pos)
+    }
+
+    /// Whether `pos` is a charging port of *this* formation, by the same
+    /// membership rule as [`Self::contains_port`].
+    #[must_use]
+    pub fn contains_charging_port(&self, pos: [i32; 3]) -> bool {
+        self.charging_ports.contains(&pos)
     }
 }
 
@@ -1217,6 +1239,7 @@ pub fn check_energizer_shape(
     let mut cell_count = 0u32;
     let mut controllers = Vec::new();
     let mut ports = Vec::new();
+    let mut charging_ports = Vec::new();
     for x in min[0]..=max[0] {
         for y in min[1]..=max[1] {
             for z in min[2]..=max[2] {
@@ -1247,6 +1270,10 @@ pub fn check_energizer_shape(
                             parts += 1;
                             ports.push(pos);
                         }
+                        Some(EnergizerPart::ChargingPort) => {
+                            parts += 1;
+                            charging_ports.push(pos);
+                        }
                         Some(EnergizerPart::Casing) => parts += 1,
                     }
                 }
@@ -1267,6 +1294,7 @@ pub fn check_energizer_shape(
         interior_volume: (size[0] - 2) as u32 * (size[1] - 2) as u32 * (size[2] - 2) as u32,
         controllers,
         ports,
+        charging_ports,
     })
 }
 
@@ -1323,6 +1351,24 @@ impl Energizer {
         let given = amount.min(self.energy);
         self.energy -= given;
         given
+    }
+
+    /// What one charging port may offer an item this tick: upstream
+    /// distributes the stored buffer while the machine is active
+    /// (`MultiBlockEnergizer.updateServer`), and the variant's charger rate
+    /// ([`ENERGIZER_CHARGER_RATE`], the gate's `WideAmount.MAX_VALUE`)
+    /// bounds the offer. An off machine offers nothing, as it takes and
+    /// gives nothing.
+    #[must_use]
+    pub fn charge_offer(&self) -> u32 {
+        if !self.active {
+            return 0;
+        }
+        if self.energy > u64::from(ENERGIZER_CHARGER_RATE) {
+            ENERGIZER_CHARGER_RATE
+        } else {
+            self.energy as u32
+        }
     }
 
     /// Switches the energizer on or off; returns the new state.
@@ -2658,6 +2704,60 @@ mod tests {
         assert_eq!(energizer.insert(&design, 0), 0);
         assert_eq!(energizer.extract(&design, 0), 0);
         assert_eq!(energizer.energy, 0);
+    }
+
+    /// Gate (energizerport): `EnergizerVariant.getChargerMaxRate()` returns
+    /// `WideAmount.MAX_VALUE.doubleValue()` in both 2.4.9 and 2.4.27, so the
+    /// energizer's charger rate is uncapped upstream; the port saturates it to
+    /// `u32::MAX`. The offer is the buffer held, capped by that rate, and an
+    /// inactive machine offers nothing (`updateServer` distributes only while
+    /// active).
+    #[test]
+    fn the_energizer_charger_rate_is_the_gate_max_value() {
+        assert_eq!(ENERGIZER_CHARGER_RATE, u32::MAX);
+        let mut energizer = Energizer::new();
+        energizer.energy = 600_000;
+        assert_eq!(
+            energizer.charge_offer(),
+            0,
+            "an off energizer charges nothing"
+        );
+        energizer.toggle();
+        assert_eq!(energizer.charge_offer(), 600_000);
+        energizer.energy = u64::from(u32::MAX) + 5;
+        assert_eq!(energizer.charge_offer(), u32::MAX);
+        energizer.energy = 0;
+        assert_eq!(energizer.charge_offer(), 0);
+    }
+
+    /// Gate: a charging port is an exterior shell part (`onPartAdded` joins it
+    /// to the output ports), so a 3x3x3 with one in place of a casing block
+    /// still holds 26 shell parts, one cell, and the unchanged capacity.
+    #[test]
+    fn an_energizer_with_a_charging_port_in_its_shell_keeps_the_book_capacity() {
+        let mut cells = book_energizer();
+        cells.insert([1, 2, 1], EnergizerPart::ChargingPort);
+        let shape = energizer_shape_of(&cells).expect("the charging-port shell forms");
+        assert_eq!(shape.parts, 26, "the charging port counts as a shell part");
+        assert_eq!(shape.cells, 1);
+        assert_eq!(shape.charging_ports, vec![[1, 2, 1]]);
+        assert!(shape.contains_charging_port([1, 2, 1]));
+        assert!(!shape.contains_charging_port([2, 1, 1]));
+        let design = EnergizerDesign::try_new([3, 3, 3], shape.parts, shape.cells)
+            .expect("the scanned shape is a design");
+        assert_eq!(design.capacity(), CAPACITY_PER_BLOCK);
+    }
+
+    /// Gate: the interior is cells only (`isBlockGoodForInterior`), so a
+    /// charging port inside the shell refuses the formation.
+    #[test]
+    fn a_charging_port_in_the_energizer_interior_is_refused() {
+        let mut cells = book_energizer();
+        cells.insert([1, 1, 1], EnergizerPart::ChargingPort);
+        assert_eq!(
+            energizer_shape_of(&cells),
+            Err(EnergizerShapeError::InteriorIsNotEmpty)
+        );
     }
 
     #[test]

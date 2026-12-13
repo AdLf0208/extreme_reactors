@@ -1977,3 +1977,198 @@ formed with a charging port, the harness battery gains exactly the energizer
 rate × ticks from the energizer's buffer (parsed before/after), a full item
 ejects at capacity, and the delivered 0.2.12 package FAILs the
 charging-port assertions (its id is unknown there).
+
+## Energizer charging port — 0.2.13 (2026-12-13)
+
+Gate first (`ports/_shared/evidence/bigreactors/energizerport/gate-energizerport.log`,
+PASS): `Content.java` (2.4.27) `:468` registers `energizerchargingportfe` as
+`EnergizerPartType.ChargingPortFE` (item `energizerchargingport_fe`, `:725`).
+`EnergizerChargingPortEntity` extends the energizer power port with the fixed
+Output direction and `IChargingPortHandler.create(system, this, 1, 1)` — the
+same 1in/1out handler as the reactor charging ports. **Rate:** `EnergizerVariant
+.getChargerMaxRate` (`EnergizerVariant.java:55-57`) returns
+`getMaxEnergyExtractionRate().doubleValue()` and that rate is
+`WideAmount.MAX_VALUE` (`:50-52`) — byte-identical in the jar tag 2.4.9 and in
+2.4.27, so unlike the reactor's reinforced charger (5,000 in 2.4.9 vs 25,000
+in 2.4.27) there is **no jar-tag vs 2.4.27 discrepancy on this machine**. There
+is also no finite cap: the charging port's own transfer rate is `MAX_VALUE`
+(`AbstractEnergizerPowerPortEntity.java:47,52`) and the variant getter has zero
+callers in 2.4.27, the same dead-rate shape as 0.2.12's defect 1. The port
+applies the gate rate saturated to `u32::MAX` as the per-port cap, so the
+stored buffer and the item's own receive limit bound the offer. **Shell:**
+`isPartCompatible` is `part instanceof AbstractEnergizerEntity`
+(`MultiBlockEnergizer.java:206-208`) and the energizer has the one variant
+(`INSTANCE`), so there is no wrong-variant refusal inside the energizer — the
+refusal here is wrong-machine: a reactor charging port in the shell is not an
+energizer part and reads as a hole. The frame/top/bottom/side validators
+(`:338-356`) admit any connected exterior part, the interior is cells only
+(`:358-375`), and `onPartAdded` (`:212-221`) joins the charging port to the
+output ports, so it counts as a shell part toward the 26-part minimum and the
+capacity (per-block × interior volume, `:240-257`) is unchanged. **Master
+tick:** `updateServer` (`:312-330`) distributes only while the machine is
+active (`distributeEnergyEqually`, `:386-395`), so charging runs only while
+on — unlike the reactor's ports, which charge whenever the reactor is formed.
+**Pin surfaces (11cd443), per part:** beacon content templates,
+`Registrar::block_container` (2 slots, inputs {0}, outputs {1}), BE type/part
+(idle tick, the master controller charges), the energizer shell scan's
+`block_at` read with `energizer_part_of`, and `horizon:item_energy` via
+`ItemPlace::BlockEntity` + `capability` + transactional `insert` — all present,
+the 0.2.12 surfaces one-for-one. Absent only a chargeable item in a
+bigreactors-only game: `blocked(no-item-energy-item-in-port)` for shipped-binary
+increments, proven on the harness copy (`tools/make_harness_battery.py`, one
+registration + battery item; `harness-battery.diff`).
+
+| Before (0.2.12) | Now (0.2.13) |
+|---|---|
+| no energizer charging port; `energizer_part_of` returned `None` for its id | `EnergizerPart::ChargingPortFE` in runtime (`EnergizerShape.charging_ports`, counted in shell parts; `ENERGIZER_CHARGER_RATE` = `u32::MAX`; `Energizer::charge_offer` active-gated) and the id in the glue (`energizer_part_of`, two-slot container, idle BE part, formation-cache `speaks_for` and membership); the energizer master tick's charge pass after the output pushes (shared `charge_one` with the reactor ports), spending only the accepted FE; status reads the port (`Energizer Charging Port at …: <item> xN, <held>/<capacity> FE, out …, rate unlimited FE/t`) and the energizer line gains `charging ports N`; right-click ejects |
+| 19 carried blocks in the `BLOCKS` harness list + power port, 15 shaped recipes | 21 blocks (the charging port with its jar cube model/texture, loot dropping `energizerchargingport_fe`, lang, tab, pickaxe tags), 16 shaped recipes (the jar `chargingport_fe` pattern with direct `minecraft:iron_ingot`/`minecraft:redstone_block` for the common tags) |
+
+Tests, written first and watched red (`sdk-test-red.log`, TEST_EXIT:101 — 13
+errors: no `EnergizerPart::ChargingPort`, no `ENERGIZER_CHARGER_RATE`/
+`charge_offer`, no `Shape.charging_ports`/`contains_charging_port`, no
+`ENERGIZER_CHARGE_PORT`):
+`the_energizer_charger_rate_is_the_gate_max_value` (MAX_VALUE saturated;
+offer 0 while off, whole buffer while on, clamped at `u32::MAX`);
+`an_energizer_with_a_charging_port_in_its_shell_keeps_the_book_capacity`
+(26 parts, one cell, `charging_ports [1,2,1]`, capacity 683212743470724);
+`a_charging_port_in_the_energizer_interior_is_refused` (`InteriorIsNotEmpty`);
+glue `the_energizer_charging_port_is_an_energizer_part_only` (energizer part
+yes, reactor part no, and a reactor charging port is not an energizer part).
+**91 tests** in all.
+
+### In-game proof (phase P, `--offscreen`, launcher builds; no screenshot taken, no visual claim)
+
+Shipped game (`native-11cd443-23bad08bb52c`, full A–P run `e2e-default.log`
+and P-only `e2e-P-final.log`):
+
+```
+  energizer: Energizer at 143,102,-11: formed 3x3x3, 1 cells, 0/683212743470724 FE, active false, t=15912, scans=4, visits=0, charging ports 1
+  capacity 683212743470724 FE (one cell), the charging port counts as a part
+  energizer charging port: Energizer Charging Port at 142,102,-12: empty, out empty, rate unlimited FE/t, t=15924
+  after the wrong-machine swap: Energizer at 143,102,-11: not formed (the shell has a hole in it), active false, t=15956, scans=4, visits=0
+  after restoring the energizer charging port: Energizer at 143,102,-11: formed 3x3x3, 1 cells, 0/683212743470724 FE, active false, t=15988, scans=4, visits=0, charging ports 1
+  after the interior swap: Energizer at 143,102,-11: not formed (the interior must be filled with energy cells), active false, t=16020, scans=4, visits=0
+  energizer charging port: Energizer Charging Port at 142,102,-12: minecraft:stone x1, no energy buffer, out empty, rate unlimited FE/t, t=16090
+  after the eject click: Energizer Charging Port at 142,102,-12: empty, out minecraft:stone x1, no energy buffer, rate unlimited FE/t, t=16338
+```
+
+Harness game (`native-11cd443-f3559dd68600`, shipped copy plus the battery
+registration; energizer charged past the battery capacity by a reactor tap,
+tap then cut so the buffer can only fall):
+
+```
+  energizer charging port: Energizer Charging Port at 142,102,-12: bigreactors:test_battery x1, 0/600000 FE, out empty, rate unlimited FE/t, t=13771
+  energizer buffer before the fill: 711223 FE
+  energizer charging port: Energizer Charging Port at 142,102,-12: empty, out bigreactors:test_battery x1, 600000/600000 FE, rate unlimited FE/t, t=13845
+  74 ticks: battery 0 -> 600000 FE (+600000; expected 600000 at 4294967295 FE/t, capped at the 600000 FE room)
+  energizer buffer after the fill: 111223 FE
+  full battery ejected at exactly 600000 FE; energizer buffer 711223 -> 111223 FE (-600000)
+  energizer charging port: Energizer Charging Port at 142,102,-12: minecraft:stone x1, no energy buffer, out bigreactors:test_battery x1, 600000/600000 FE, rate unlimited FE/t, t=13895
+```
+
+- **Exact fill, parsed from the item's own readout before/after**: the battery
+  reads exactly **0/600000 FE** while the energizer is off (the active gate),
+  and after switching on it reads **600000/600000 FE** in the output slot —
+  a gain of exactly the 600,000 FE room, which is `min(rate × ticks, room)` at
+  the uncapped gate rate for any window of at least one tick — while the
+  energizer buffer falls **711223 -> 111223 FE**, exactly the 600,000 FE the
+  item took and nothing else (tap cut, input port facing in). A stone beside
+  the full battery stays `no energy buffer`.
+- **Shipped binary**: the shell forms at 26 parts with capacity
+  **683212743470724** parsed on every read; a reactor charging port in the
+  shell refuses with `not formed (the shell has a hole in it)` and an interior
+  charging port with `not formed (the interior must be filled with energy
+  cells)`, each restoring; a stone takes nothing and a right-click ejects it.
+- **Counterfactuals, each `FAIL` + `EXIT:1`**: `SELFTEST=energizerport` flips
+  the expectation to a finite 250 FE/t and the real **+600000 FE in 74 ticks**
+  fails the flipped 18500 (`e2e-P-selftest.log`); the **delivered 0.2.12
+  package** (game `native-11cd443-fcb133eb8502` from the preserved package)
+  answers `Unknown block type 'bigreactors:energizerchargingportfe'` and fails
+  placing the port (`e2e-P-0212-counterfactual.log`).
+- **Same run, earlier phases**: the default full leg is `PASS` + `EXIT:0`
+  (`e2e-default.log`, phases A–P): O charging ports, N glass, M reinforced,
+  L moderators, K insertion and J one simulation all holding in the same run
+  as P. Recorded attempts: attempt 1 used the relative script path and died
+  `EXIT:127` before launch; attempt 2's E8 readout comparison broke on the new
+  `charging ports` status field (its strip regex updated, re-run green);
+  harness attempt 1 aimed the charger reactor's controller click through its
+  own casing (west face now); harness attempt 2/3 clicked the energizer
+  controller from x=144.5, past the arena floor's east edge (x138) — the player
+  fell out of the world and the click never landed; the floor now extends to
+  x146 and the leg runs green (`e2e-P-harness-attempt1-click.log`,
+  `e2e-P-harness-attempt3-void.log`).
+
+### Coverage (this slice's families)
+
+| family | status |
+|---|---|
+| energizer charging-port block (registration, jar cube model, loot, lang, tab, tags) | tested — phases A/C give/place/loot it (item places the block, drop is `energizerchargingport_fe`); P forms from it |
+| charging port counts as a shell part (capacity unchanged 683212743470724) | tested — runtime tests and phase P (capacity parsed on every read, both games) |
+| exact fill at the uncapped gate rate, buffer falls by exactly the gain | tested — harness leg above, exact to the FE; shipped binary `blocked(no-item-energy-item-in-port)` (upstream ships no FE item; harness copy registers one) |
+| full item ejects to the output slot at exactly capacity | tested — harness leg (600000/600000) |
+| off energizer neither charges nor ejects (active gate) | tested — harness leg (battery reads exactly 0 FE while off); runtime `charge_offer` test |
+| manual eject (right-click) | tested — shipped leg (stone in → stone out) |
+| item with no energy handler takes nothing | tested — shipped stone control and harness stone control |
+| wrong-machine part in the shell refused (no energizer variants exist) | tested — glue test; phase P exact `not formed (the shell has a hole in it)`, restore re-forms |
+| charging port in the interior refused | tested — runtime test; phase P exact `InteriorIsNotEmpty` readout, restore re-forms |
+| charging recipe (shaped C2C/313/C2C) | tested — craft phase (id, count, ingredients consumed) |
+| GUI (slots screen, eject button) | deviation — no menu (reactor charging-port pattern); right-click ejects; items enter via hopper/ctl container |
+| delivered 0.2.12 counterfactual (unknown charging-port id) | tested — `FAIL` + `EXIT:1` (`e2e-P-0212-counterfactual.log`) |
+| every earlier family (reactor, energizer, content, recipes, loot, budget, partial fuel, membership, master, insertion, moderators, reinforced, glass, reactor charging ports) | tested — phases A–O in the same default run, `PASS` + `EXIT:0` |
+
+### Deviations added by this slice
+
+- **Gate rate applied saturated** (`u32::MAX`): upstream's charger rate is
+  `WideAmount.MAX_VALUE` and is never called (0.2.12 defect 1, same shape);
+  the port applies it as the cap, so the buffer/item bounds bind, exactly as
+  upstream's uncapped handler behaves.
+- **Only the accepted FE is spent** (0.2.12 defect 2, same fix): the
+  energizer buffer falls by exactly what the item took (711223 -> 111223).
+- **Charging only while active**, after the output power-port pushes:
+  upstream's `updateServer` distributes only on an active machine, and its
+  equal split among output ports is sequential here (identical with one
+  charging port, the proof geometry).
+- **Exact increments proven on a harness copy, not the shipped binary**
+  (gate `blocked(no-item-energy-item-in-port)`): the copy differs by one
+  `item_capability` registration and the battery item's files
+  (`harness-battery.diff`); the shipped binary proves formation, capacity,
+  refusals, the stone control and manual eject.
+- Wrong-machine parts surface as a hole (the scan reader pattern); recipes
+  use direct ids for `c:ingots/iron` and `c:storage_blocks/redstone`.
+- Harness fixes recorded above: E8's readout strip gained the new field, the
+  charger reactor's controller is clicked from its west face, and the arena
+  floor extends to x146 so the energizer controller's east face is reachable.
+
+### Ladder and package (0.2.13)
+
+| Step | Result |
+|---|---|
+| unit `cargo test --offline` | **91 passed, 0 failed** (`energizerport/sdk-test-clippy-fmt.log`, TEST_CLIPPY_FMT_EXIT:0; red `sdk-test-red.log` TEST_EXIT:101) |
+| clippy `-D warnings`, `cargo fmt --check` | exit 0, 0 warnings, clean (same log; one unnecessary-min lint and one rustfmt layout fixed on the first pass) |
+| package build x2 (final tree) | **142,459 B**, sha256 `744076ceb61e39d2b6a4035c56c0e7d882178a2dcd6568a250a564e27a41066d`, 198 entries, `cmp` identical, no packed `Cargo.lock` (`sdk-build-final.log`; the first build at 142,276 B predates README/CONTENT-only edits and is superseded — the in-game legs ran on that code-identical tree) |
+| `cargo horizon-mod check` / `fits --build 11cd443...` | `bigreactors 0.2.13 (native-mod, format native-1/11cd4438.../e59da909..., for 26.3)`, `11cd443 made for`, exit 0 (`sdk-check-fits-final.log`) |
+| dialect | 43 recipe/loot files in the 26.3 dialect, exit 0 (`sdk-dialect-final.log`) |
+| `verify-sdk-package.py bigreactors` | **1/1**, runtime byte-identical inside the package (`verify-final.log`; its test-count line reads the older repin `sdk-test.log`, the 91-test log is `energizerport/sdk-test-clippy-fmt.log`) |
+| compiles | `BUILD_LOCAL` unset for test/clippy/fmt/build/check/fits (all forwarded; check/fits passed forwarded, no scoped local needed) |
+| in game (launcher builds `native-11cd443-23bad08bb52c` shipped / `...-f3559dd68600` harness / `...-fcb133eb8502` delivered 0.2.12, `--offscreen`) | **PASS + EXIT:0** default A–P (`e2e-default.log`), P-only harness (`e2e-P-harness.log`), final-package P (`e2e-P-final.log`) |
+| counterfactuals | `SELFTEST=energizerport` -> +600000 FE in 74 ticks vs the flipped 250 FE/t expectation of 18500, `FAIL` + `EXIT:1`; delivered 0.2.12 -> `Unknown block type 'bigreactors:energizerchargingportfe'`, `FAIL` + `EXIT:1` |
+| e2e locality | forwarded e2e attempted first and failed (`forwarded-e2e-attempt.log`: the remote reaches the script but has no `GAME` forwarded, `EXIT:1` — the exact e2e step); scoped `BUILD_LOCAL=1` for the e2e legs only — the game is a local launcher export and the scenario is `--offscreen` |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-review,rust-port
+
+## Next slice
+
+**The energizer status display** (gap line: the slice-2 coverage row
+"energizer charging port, computer port, status display — not ported"; jar
+`Content.java` registers `energizerstatus` as
+`EnergizerPartType.StatusDisplay`). Fits the machines tier as the last small
+energizer shell family: gate first whether the display is an exterior shell
+part like the charging port (validators + `isPartCompatible`), what it reads
+(buffer/capacity/active from the master) and whether it needs a tick or a
+render-only readout. Red-first unit tests: a 3x3x3 energizer with a status
+display in its shell forms at one cell and the unchanged capacity, a display
+in the interior is refused, and its readout values follow the buffer. In-game
+proof: `/bigreactors status` on the display block reads the machine's exact
+energy/capacity/active parsed values before and after a charge, a
+wrong-machine display block refuses the shell, and the delivered 0.2.13
+package FAILs the display assertions (its id is unknown there).
