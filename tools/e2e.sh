@@ -74,6 +74,18 @@
 #     shell forms again when the right block returns. The delivered 0.2.10
 #     package fails here: its glass ids are unknown.
 #     SELFTEST=glass flips the basic rate window to the reinforced band.
+#  O  charging ports (0.2.12): basic and reinforced 3x3x3 shells with a
+#     charging port in place of the tap form at the unchanged capacities
+#     (216000 / 810000 parsed, "charging ports 1"), wrong-variant charging
+#     ports are refused and restore. A stone in the input slot takes no FE
+#     and a right-click ejects it to the output slot. Exact charge increments
+#     (basic 250 FE/t, reinforced 25,000 FE/t, parsed from the item's own
+#     energy readout before/after, and a full item ejecting at exactly its
+#     capacity) run only in the harness game, whose copy registers a battery
+#     item the shipped package does not carry (tools/make_harness_battery.py).
+#     The delivered 0.2.11 package fails here: its charging-port ids are
+#     unknown. SELFTEST=chargingports flips the basic rate to the reinforced
+#     rate.
 #
 # SELFTEST=1 flips the reactor's trajectory assertion; NEGATIVE=1 flips the
 # energizer's capacity assertion; PEAK_NEGATIVE=1 expects one fresh scan past the
@@ -329,6 +341,7 @@ fuel_heat_of() { sed -nE 's/.* fuel heat ([0-9.]+), insertion.*/\1/p' <<<"$1"; }
 cells_of() { sed -nE 's/.* ([0-9]+) cells,.*/\1/p' <<<"$1"; }
 direction_of() { sed -nE 's/.*: (input|output), .*/\1/p' <<<"$1"; }
 scans_of() { sed -nE 's/.* scans=([0-9]+).*/\1/p' <<<"$1"; }
+charge_of() { sed -nE 's/.*, ([0-9]+)\/[0-9]+ FE, out.*/\1/p' <<<"$1"; }
 
 expect_status() { # expect_status X Y Z SUBSTRING
     local line
@@ -359,7 +372,7 @@ arena
 # is how the red proof against the delivered 0.2.4 package was taken, and how a single
 # phase is re-run while fixing it. A normal leg runs every phase.
 want() {
-    case " ${PHASES:-G H I J K L M N} " in
+    case " ${PHASES:-G H I J K L M N O} " in
         *" $1 "*) return 0 ;;
         *) return 1 ;;
     esac
@@ -377,6 +390,7 @@ BLOCKS=(
     reinforced_reactorcasing reinforced_reactorcontroller reinforced_reactorfuelrod
     reinforced_reactorcontrolrod reinforced_reactorsolidaccessport reinforced_reactorpowertapfe_active
     basic_reactorglass reinforced_reactorglass
+    basic_reactorchargingportfe reinforced_reactorchargingportfe
     energizercasing energizercell energizercontroller
 )
 ITEMS=(yellorium_ingot graphite_ingot)
@@ -440,7 +454,7 @@ ctl command "clear @s" >/dev/null
 # ---------------------------------------------------------------------------
 # B. Recipes: all nine shaped recipes, the two controls, the four cooking ones
 # ---------------------------------------------------------------------------
-echo "== B1: the eleven carried shaped recipes in a real crafting table =="
+echo "== B1: the fifteen carried shaped recipes in a real crafting table =="
 place 118 101 "$CONTENT_Z" minecraft:crafting_table
 end "tp @s 117.5 101 10.5" >/dev/null
 ctl wait 4
@@ -1909,4 +1923,257 @@ awk -v heat="$(heat_of "$line")" 'BEGIN { exit !(heat > 415 && heat < 438) }' \
 echo "  reinforced glass steady: $g_rate FE/t, $g_used mB in $g_dt ticks, heat $(heat_of "$line"), capacity $(capacity_of "$line")"
 fi
 
-echo "PASS: every carried block and item is give-able and place-able, an unknown id is refused, all thirteen shaped recipes and the two shapeless glass-to-casing recycles craft with their declared id and count and consume their ingredients (two wrong-ingredient controls stay empty), the four graphite cooking recipes produce graphite, every block drops itself, the 3x3x3 reactor forms and holds the upstream 126.8 FE/t and 0.028 mB/t with a working tap and a receive face, and a 3x3x3 energizer forms at 683212743470724 FE, refuses FE while off, charges from the reactor's tap when on, pushes its FE into the reactor through its output port, scales to 27x at 5x5x5, stops pushing when switched off, and keeps its readout across an unrelated break while a broken shell is re-proven, one energizer serves two adjacent reactors, and a tick that invalidates five machines runs only the budgeted four fresh scans while a status read outside a tick still scans, a tank with room for one ingot keeps the other three of a stack in the port, a machine rebuilt smaller leaves its detached old port inert while the new one still passes FE, a two-controller machine serves each port once a tick and none while off, a two-controller reactor simulates once at ~126.8 FE/t and ~0.028 mB/t read from both controllers, insertion 50 steadies at the predicted ~90.3 FE/t with halved burn, 100 stops fuel use while stored heat radiates, 0 reproduces 126.8 FE/t, and solid moderators in the crossed cells move a 5x3x5 from the predicted air-only ~145.8 FE/t to the predicted iron ~295.4 FE/t at the same fuel burn, and the reinforced variant forms a 3x3x3 holding 810000 FE (30000 x 27 x 1.0) and steadies at the predicted ~158.5 FE/t with the same heats and burn, reactor glass panels in basic and reinforced shells form at 27 parts with unchanged capacities (216000 and 810000 FE) and the unchanged steady rates, wrong-variant glass and interior glass are refused with their exact unformed readouts, while the basic 3x3x3 in the same run still makes 126.8 FE/t"
+# ---------------------------------------------------------------------------
+# O. Charging ports (0.2.12): same-variant shell parts, variant-rate charging
+# ---------------------------------------------------------------------------
+if want O; then
+echo "== O: reactor charging ports (basic 250 FE/t, reinforced 25,000 FE/t) =="
+# A chargeable item exists only in the harness game (the harness copy
+# registers bigreactors:test_battery; upstream ships no FE item, and the
+# shipped package registers none). This phase proves formation, capacity and
+# variant refusal on the shipped game either way; the exact increments and
+# the full-item eject run when the battery is present.
+O_BATTERY=0
+ctl command "clear @s" >/dev/null
+if ctl give bigreactors:test_battery 1 >/dev/null 2>&1; then
+    ctl wait 3
+    if [ "$(inventory_count bigreactors:test_battery)" -ge 1 ]; then
+        O_BATTERY=1
+    fi
+fi
+echo "  harness battery present: $O_BATTERY"
+ctl command "clear @s" >/dev/null
+
+OX0=126
+OZ0=-12
+O_CONTROLLER="$((OX0 + 2)) $((Y0 + 1)) $OZ0"
+O_PORT="$((OX0 + 2)) $((Y0 + 1)) $((OZ0 + 1))"
+O_CHARGE="$((OX0 + 1)) $((Y0 + 1)) $OZ0"
+O_FUEL="$((OX0 + 1)) $((Y0 + 1)) $((OZ0 + 1))"
+for y in "$Y0" $((Y0 + 1)) $((Y0 + 2)); do
+    fill_box "$OX0" "$y" "$OZ0" "$((OX0 + 2))" "$y" "$((OZ0 + 2))" bigreactors:basic_reactorcasing
+done
+place $O_CHARGE bigreactors:basic_reactorchargingportfe
+place $O_FUEL bigreactors:basic_reactorfuelrod
+place "$((OX0 + 1))" $((Y0 + 2)) "$((OZ0 + 1))" bigreactors:basic_reactorcontrolrod
+place $O_CONTROLLER bigreactors:basic_reactorcontroller
+place $O_PORT bigreactors:basic_reactorsolidaccessport
+ctl wait 8
+line=$(status $O_CONTROLLER)
+echo "  controller: $line"
+case "$line" in
+    *"formed 3x3x3, 1 fuel rods, 1 control rods"*) ;;
+    *) fail "the basic charging-port 3x3x3 did not form: $line" ;;
+esac
+case "$line" in
+    *"charging ports 1"*) ;;
+    *) fail "the basic reactor does not read one charging port: $line" ;;
+esac
+[ "$(capacity_of "$line")" = 216000 ] \
+    || fail "the basic charging-port capacity is $(capacity_of "$line"), not 216000 (10000 x 27 x 0.8, the port counts like casing): $line"
+echo "  capacity 216000 FE (10000 x 27 x 0.8), the charging port counts as a part"
+cline=$(status $O_CHARGE)
+echo "  charging port: $cline"
+case "$cline" in
+    *"Charging Port at ${O_CHARGE// /,}: empty, out empty, rate 250 FE/t"*) ;;
+    *) fail "the basic charging port readout is wrong: $cline" ;;
+esac
+
+echo "  -- wrong-variant charging port is refused (upstream isPartCompatible)"
+place $O_CHARGE bigreactors:reinforced_reactorchargingportfe
+ctl wait 8
+line=$(status $O_CONTROLLER)
+echo "  after the wrong-variant swap: $line"
+case "$line" in
+    *"not formed (the shell has a hole in it)"*) ;;
+    *) fail "a wrong-variant charging port formed (or refused differently): $line" ;;
+esac
+place $O_CHARGE bigreactors:basic_reactorchargingportfe
+ctl wait 8
+line=$(status $O_CONTROLLER)
+echo "  after restoring the basic charging port: $line"
+case "$line" in
+    *"formed 3x3x3, 1 fuel rods, 1 control rods"*) ;;
+    *) fail "the basic charging port did not form again after the restore: $line" ;;
+esac
+[ "$(capacity_of "$line")" = 216000 ] \
+    || fail "the restored basic charging-port capacity is $(capacity_of "$line"), not 216000: $line"
+
+echo "  -- reinforced charging port in a reinforced shell"
+OX2=134
+OZ2=-12
+O2_CONTROLLER="$((OX2 + 2)) $((Y0 + 1)) $OZ2"
+O2_PORT="$((OX2 + 2)) $((Y0 + 1)) $((OZ2 + 1))"
+O2_CHARGE="$((OX2 + 1)) $((Y0 + 1)) $OZ2"
+O2_FUEL="$((OX2 + 1)) $((Y0 + 1)) $((OZ2 + 1))"
+for y in "$Y0" $((Y0 + 1)) $((Y0 + 2)); do
+    fill_box "$OX2" "$y" "$OZ2" "$((OX2 + 2))" "$y" "$((OZ2 + 2))" bigreactors:reinforced_reactorcasing
+done
+place $O2_CHARGE bigreactors:reinforced_reactorchargingportfe
+place $O2_FUEL bigreactors:reinforced_reactorfuelrod
+place "$((OX2 + 1))" $((Y0 + 2)) "$((OZ2 + 1))" bigreactors:reinforced_reactorcontrolrod
+place $O2_CONTROLLER bigreactors:reinforced_reactorcontroller
+place $O2_PORT bigreactors:reinforced_reactorsolidaccessport
+ctl wait 8
+line=$(status $O2_CONTROLLER)
+echo "  controller: $line"
+case "$line" in
+    *"formed 3x3x3, 1 fuel rods, 1 control rods"*) ;;
+    *) fail "the reinforced charging-port 3x3x3 did not form: $line" ;;
+esac
+case "$line" in
+    *"variant reinforced, charging ports 1"*) ;;
+    *) fail "the reinforced reactor does not read variant reinforced with one charging port: $line" ;;
+esac
+[ "$(capacity_of "$line")" = 810000 ] \
+    || fail "the reinforced charging-port capacity is $(capacity_of "$line"), not 810000 (30000 x 27 x 1.0): $line"
+echo "  capacity 810000 FE (30000 x 27 x 1.0), reinforced charging port"
+cline=$(status $O2_CHARGE)
+echo "  charging port: $cline"
+case "$cline" in
+    *"Charging Port at ${O2_CHARGE// /,}: empty, out empty, rate 25000 FE/t"*) ;;
+    *) fail "the reinforced charging port readout is wrong: $cline" ;;
+esac
+place $O2_CHARGE bigreactors:basic_reactorchargingportfe
+ctl wait 8
+line=$(status $O2_CONTROLLER)
+echo "  after the wrong-variant swap: $line"
+case "$line" in
+    *"not formed (the shell has a hole in it)"*) ;;
+    *) fail "a wrong-variant charging port formed the reinforced shell (or refused differently): $line" ;;
+esac
+place $O2_CHARGE bigreactors:reinforced_reactorchargingportfe
+ctl wait 8
+line=$(status $O2_CONTROLLER)
+echo "  after restoring the reinforced charging port: $line"
+case "$line" in
+    *"formed 3x3x3, 1 fuel rods, 1 control rods"*) ;;
+    *) fail "the reinforced charging port did not form again after the restore: $line" ;;
+esac
+[ "$(capacity_of "$line")" = 810000 ] \
+    || fail "the restored reinforced charging-port capacity is $(capacity_of "$line"), not 810000: $line"
+
+# Fuel and switch on the basic reactor; with no tap its buffer only grows.
+ctl container $O_PORT bigreactors:yellorium_ingot 4 >/dev/null
+ctl wait 8
+line=$(status $O_CONTROLLER)
+echo "  fuelled: $line"
+[ "$(fuel_of "$line")" = 4000 ] || fail "the charging-port reactor tank did not take 4,000 mB: $line"
+click_from "$((OX0 + 3)).5" 101 "$OZ0.5" $O_CONTROLLER east
+line=$(status $O_CONTROLLER)
+echo "  switched on: $line"
+[ "$(active_of "$line")" = true ] || fail "the charging-port reactor did not switch on: $line"
+ctl wait 600
+line=$(status $O_CONTROLLER)
+echo "  warmed: $line"
+
+if [ "$O_BATTERY" = 1 ]; then
+    echo "  -- harness battery: exact basic increments at 250 FE/t"
+    ctl container $O_CHARGE bigreactors:test_battery 1 >/dev/null
+    ctl wait 4
+    cline=$(status $O_CHARGE)
+    echo "  charging port: $cline"
+    o_amt0=$(charge_of "$cline")
+    o_t0=$(field "$cline" "t=")
+    [ -n "$o_amt0" ] || fail "the battery shows no charge before the basic window: $cline"
+    ctl wait 100
+    cline=$(status $O_CHARGE)
+    echo "  charging port: $cline"
+    o_amt1=$(charge_of "$cline")
+    o_t1=$(field "$cline" "t=")
+    [ -n "$o_amt1" ] || fail "the battery shows no charge after the basic window: $cline"
+    o_dt=$((o_t1 - o_t0))
+    o_delta=$((o_amt1 - o_amt0))
+    o_rate=250
+    if [ "${SELFTEST:-}" = "chargingports" ]; then
+        echo "  SELFTEST=chargingports: expecting the reinforced rate (this must fail)"
+        o_rate=25000
+    fi
+    echo "  $o_dt ticks: battery $o_amt0 -> $o_amt1 FE (+$o_delta; expected $((o_rate * o_dt)) at $o_rate FE/t)"
+    [ "$o_delta" -eq $((o_rate * o_dt)) ] \
+        || fail "the basic charging port moved $o_delta FE in $o_dt ticks, not exactly $o_rate FE/t: $cline"
+
+    echo "  -- harness battery: exact reinforced increments at 25,000 FE/t, then full -> output"
+    ctl container $O2_PORT bigreactors:yellorium_ingot 4 >/dev/null
+    ctl wait 8
+    line=$(status $O2_CONTROLLER)
+    echo "  fuelled: $line"
+    [ "$(fuel_of "$line")" = 4000 ] || fail "the reinforced charging-port tank did not take 4,000 mB: $line"
+    click_from "$((OX2 + 3)).5" 101 "$OZ2.5" $O2_CONTROLLER east
+    line=$(status $O2_CONTROLLER)
+    echo "  switched on: $line"
+    [ "$(active_of "$line")" = true ] || fail "the reinforced charging-port reactor did not switch on: $line"
+    ctl wait 5000
+    line=$(status $O2_CONTROLLER)
+    echo "  warmed: $line"
+    ctl container $O2_CHARGE bigreactors:test_battery 1 >/dev/null
+    ctl wait 4
+    cline=$(status $O2_CHARGE)
+    echo "  charging port: $cline"
+    o_amt0=$(charge_of "$cline")
+    o_t0=$(field "$cline" "t=")
+    [ -n "$o_amt0" ] || fail "the battery shows no charge before the reinforced window: $cline"
+    ctl wait 4
+    cline=$(status $O2_CHARGE)
+    echo "  charging port: $cline"
+    o_amt1=$(charge_of "$cline")
+    o_t1=$(field "$cline" "t=")
+    [ -n "$o_amt1" ] || fail "the battery shows no charge after the reinforced window: $cline"
+    o_dt=$((o_t1 - o_t0))
+    o_delta=$((o_amt1 - o_amt0))
+    echo "  $o_dt ticks: battery $o_amt0 -> $o_amt1 FE (+$o_delta; expected $((25000 * o_dt)) at 25000 FE/t)"
+    [ "$o_delta" -eq $((25000 * o_dt)) ] \
+        || fail "the reinforced charging port moved $o_delta FE in $o_dt ticks, not exactly 25000 FE/t: $cline"
+
+    echo "  -- a full battery ejects to the output slot at exactly its capacity"
+    o_ejected=0
+    for _ in $(seq 1 20); do
+        ctl wait 4
+        cline=$(status $O2_CHARGE)
+        case "$cline" in
+            *"out bigreactors:test_battery x1, 600000/600000 FE"*)
+                o_ejected=1
+                break
+                ;;
+        esac
+    done
+    echo "  charging port: $cline"
+    [ "$o_ejected" = 1 ] \
+        || fail "the full battery never ejected to the output slot at 600000 FE: $cline"
+    case "$cline" in
+        *"Charging Port at ${O2_CHARGE// /,}: empty, out bigreactors:test_battery"*) ;;
+        *) fail "the input slot was not empty after the eject: $cline" ;;
+    esac
+    echo "  full battery ejected to the output slot at exactly 600000 FE"
+
+    echo "  -- stone control on the reinforced port: left uncharged beside the full battery"
+    ctl container $O2_CHARGE minecraft:stone 1 >/dev/null
+    ctl wait 20
+    cline=$(status $O2_CHARGE)
+    echo "  charging port: $cline"
+    case "$cline" in
+        *"minecraft:stone x1, no energy buffer, out bigreactors:test_battery x1, 600000/600000 FE"*) ;;
+        *) fail "the stone was not left uncharged in the reinforced input slot (or the full battery moved): $cline" ;;
+    esac
+else
+    echo "  -- stone control: no energy buffer, no FE taken, right-click ejects"
+    ctl container $O_CHARGE minecraft:stone 1 >/dev/null
+    ctl wait 20
+    cline=$(status $O_CHARGE)
+    echo "  charging port: $cline"
+    case "$cline" in
+        *"minecraft:stone x1, no energy buffer, out empty"*) ;;
+        *) fail "the stone was not left uncharged in the input slot: $cline" ;;
+    esac
+    click_from "$((OX0 + 1)).5" 101 "$((OZ0 - 1)).5" $O_CHARGE north
+    cline=$(status $O_CHARGE)
+    echo "  after the eject click: $cline"
+    case "$cline" in
+        *"empty, out minecraft:stone x1, no energy buffer"*) ;;
+        *) fail "the eject click did not move the stone to the output slot: $cline" ;;
+    esac
+    echo "  stone ejected to the output slot, buffer untouched by the stone"
+fi
+fi
+
+echo "PASS: every carried block and item is give-able and place-able, an unknown id is refused, all fifteen shaped recipes and the two shapeless glass-to-casing recycles craft with their declared id and count and consume their ingredients (two wrong-ingredient controls stay empty), the four graphite cooking recipes produce graphite, every block drops itself, the 3x3x3 reactor forms and holds the upstream 126.8 FE/t and 0.028 mB/t with a working tap and a receive face, and a 3x3x3 energizer forms at 683212743470724 FE, refuses FE while off, charges from the reactor's tap when on, pushes its FE into the reactor through its output port, scales to 27x at 5x5x5, stops pushing when switched off, and keeps its readout across an unrelated break while a broken shell is re-proven, one energizer serves two adjacent reactors, and a tick that invalidates five machines runs only the budgeted four fresh scans while a status read outside a tick still scans, a tank with room for one ingot keeps the other three of a stack in the port, a machine rebuilt smaller leaves its detached old port inert while the new one still passes FE, a two-controller machine serves each port once a tick and none while off, a two-controller reactor simulates once at ~126.8 FE/t and ~0.028 mB/t read from both controllers, insertion 50 steadies at the predicted ~90.3 FE/t with halved burn, 100 stops fuel use while stored heat radiates, 0 reproduces 126.8 FE/t, and solid moderators in the crossed cells move a 5x3x5 from the predicted air-only ~145.8 FE/t to the predicted iron ~295.4 FE/t at the same fuel burn, and the reinforced variant forms a 3x3x3 holding 810000 FE (30000 x 27 x 1.0) and steadies at the predicted ~158.5 FE/t with the same heats and burn, reactor glass panels in basic and reinforced shells form at 27 parts with unchanged capacities (216000 and 810000 FE) and the unchanged steady rates, wrong-variant glass and interior glass are refused with their exact unformed readouts, charging ports in basic and reinforced shells form at 27 parts with unchanged capacities (216000 and 810000 FE), wrong-variant charging ports are refused and restore, a stone in a charging port takes no FE and ejects to the output slot, and in the harness game a battery gains exactly 250 FE/t from a basic port and 25,000 FE/t from a reinforced port and ejects full to the output slot at exactly its capacity, while the basic 3x3x3 in the same run still makes 126.8 FE/t"

@@ -27,7 +27,7 @@ models and textures.
 
 | kind | files |
 |---|---|
-| blocks | reactor: `basic_reactorcasing`, `basic_reactorcontroller`, `basic_reactorfuelrod`, `basic_reactorcontrolrod`, `basic_reactorsolidaccessport`, `basic_reactorpowertapfe_active`; energizer: `energizercasing`, `energizercell`, `energizercontroller`, `energizerpowerportfe` |
+| blocks | reactor: `basic_reactorcasing`, `basic_reactorcontroller`, `basic_reactorfuelrod`, `basic_reactorcontrolrod`, `basic_reactorsolidaccessport`, `basic_reactorpowertapfe_active`, `basic_reactorglass`, `basic_reactorchargingportfe` (and the reinforced set); energizer: `energizercasing`, `energizercell`, `energizercontroller`, `energizerpowerportfe` |
 | items | `yellorium_ingot`, `graphite_ingot`, `energizerpowerport_fe` (the power port's item id; the block id has no underscore, as in the jar) |
 | assets | the jar's blockstates and block models, their textures, 26.3 item definitions in `assets/bigreactors/items/`, `lang/en_us.json` (only the carried names), a creative tab |
 | data | `horizon/block/*.json` (templates), `horizon/item/*.json`, the 10 block loot tables, 9 block recipes, 4 graphite smelting/blasting recipes, `data/minecraft/tags/block/mineable/pickaxe.json` and `needs_stone_tool.json` |
@@ -83,10 +83,10 @@ expresses the same ingredients with direct item ids:
 - **Blockstates with properties** (the controller's on/off and facing, the
   access port's in/out, the fuel rod's `axis`): the slice keeps one state per
   block, so the state matrix those need is a gap.
-- **The charging ports, redstone port, computer port, creative water
-  generator**, the turbine/reprocessor/fluidizer blocks, the fluids and the
-  ores: other slices. (The reactor glass blocks were carried in 0.2.11 as
-  same-variant shell parts; their jar recipes use `minecraft:glass` for the
-  `c:glass_blocks` tag, per the table above.)
+- **The redstone port, computer port, creative water generator**, the
+  turbine/reprocessor/fluidizer blocks, the fluids and the ores: other
+  slices. (The reactor glass blocks were carried in 0.2.11 and the reactor
+  charging ports in 0.2.12 as same-variant shell parts; their jar recipes
+  use `minecraft:glass` for the `c:glass_blocks` tag, per the table above.)
 - **The Patchouli guide book** (`assets/bigreactors/patchouli_books/`):
   Patchouli is not ported.

@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "key": {
+    "1": "minecraft:lapis_lazuli",
+    "2": "minecraft:redstone",
+    "G": "minecraft:glass",
+    "T": "bigreactors:basic_reactorpowertapfe_active"
+  },
+  "pattern": [
+    "212",
+    "GTG",
+    "212"
+  ],
+  "result": {
+    "count": 1,
+    "id": "bigreactors:basic_reactorchargingportfe"
+  }
+}

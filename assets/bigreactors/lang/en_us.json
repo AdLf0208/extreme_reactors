@@ -20,5 +20,7 @@
   "block.bigreactors.reinforced_reactorsolidaccessport": "Reactor Solid Access Port (Reinforced)",
   "block.bigreactors.reinforced_reactorpowertapfe_active": "Reactor Active Forge Energy Power Tap (Reinforced)",
   "block.bigreactors.basic_reactorglass": "Reactor Glass (Basic)",
-  "block.bigreactors.reinforced_reactorglass": "Reactor Glass (Reinforced)"
+  "block.bigreactors.reinforced_reactorglass": "Reactor Glass (Reinforced)",
+  "block.bigreactors.basic_reactorchargingportfe": "Reactor Forge Energy Charging Port (Basic)",
+  "block.bigreactors.reinforced_reactorchargingportfe": "Reactor Forge Energy Charging Port (Reinforced)"
 }

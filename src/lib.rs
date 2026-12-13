@@ -36,6 +36,7 @@ const FUEL_ROD: &str = "bigreactors:basic_reactorfuelrod";
 const CONTROL_ROD: &str = "bigreactors:basic_reactorcontrolrod";
 const ACCESS_PORT: &str = "bigreactors:basic_reactorsolidaccessport";
 const POWER_TAP: &str = "bigreactors:basic_reactorpowertapfe_active";
+const CHARGE_PORT: &str = "bigreactors:basic_reactorchargingportfe";
 /// The reinforced variant's six blocks (`Content.java` region "reactor reinforced").
 const R_CASING: &str = "bigreactors:reinforced_reactorcasing";
 const R_GLASS: &str = "bigreactors:reinforced_reactorglass";
@@ -44,6 +45,7 @@ const R_FUEL_ROD: &str = "bigreactors:reinforced_reactorfuelrod";
 const R_CONTROL_ROD: &str = "bigreactors:reinforced_reactorcontrolrod";
 const R_ACCESS_PORT: &str = "bigreactors:reinforced_reactorsolidaccessport";
 const R_POWER_TAP: &str = "bigreactors:reinforced_reactorpowertapfe_active";
+const R_CHARGE_PORT: &str = "bigreactors:reinforced_reactorchargingportfe";
 /// The one item the access port turns into fuel (upstream's Yellorium reactant).
 const YELLORIUM_INGOT: &str = "bigreactors:yellorium_ingot";
 /// The basic tap's buffer: one tick's extraction rate, upstream's `maxEnergyExtractionRate`.
@@ -52,6 +54,11 @@ const TAP_CAPACITY: i32 = BASIC_MAX_EXTRACTION_RATE;
 const R_TAP_CAPACITY: i32 = crate::runtime::REINFORCED_MAX_EXTRACTION_RATE;
 /// The access port's one slot (upstream's in/out port; slice 1 has the inlet).
 const PORT_SLOTS: usize = 1;
+/// The charging port's slots (upstream `IChargingPortHandler.create(system,
+/// this, 1, 1)`): slot 0 is charged, slot 1 receives the finished item.
+const CHARGE_SLOTS: usize = 2;
+const CHARGE_INPUT_SLOT: usize = 0;
+const CHARGE_OUTPUT_SLOT: usize = 1;
 /// The readout's usage and operator level. It names a container's contents at
 /// player-chosen coordinates, so it is a gamemaster tool (level 2), as `/data` is.
 const STATUS_USAGE: &str = "bigreactors status <pos:block_pos>";
@@ -607,6 +614,21 @@ impl Hooks for Mod {
         };
         r.block_container(&port, access_container());
         r.block_container(&r_port, access_container());
+        // The charging port: one input slot the master tick charges in, one
+        // output slot a finished (or ejected) item moves to (upstream's
+        // 1 + 1 handler inventories). Every face reaches both slots, as the
+        // access port's single slot is reached.
+        let charge_port = r.block_key(CHARGE_PORT);
+        let r_charge_port = r.block_key(R_CHARGE_PORT);
+        let charging_container = || ModContainer {
+            slots: CHARGE_SLOTS,
+            faces: std::array::from_fn(|_| (0..CHARGE_SLOTS).collect()),
+            inputs: vec![CHARGE_INPUT_SLOT],
+            outputs: vec![CHARGE_OUTPUT_SLOT],
+            menu: None,
+        };
+        r.block_container(&charge_port, charging_container());
+        r.block_container(&r_charge_port, charging_container());
         // Upstream's active tap only gives; every face may drain it. Each
         // variant's tap buffers one tick of its own extraction rate
         // (basic 50,000 FE/t, reinforced 50,000,000 FE/t).
@@ -664,6 +686,14 @@ impl Hooks for Mod {
             .block_entity_type(R_POWER_TAP)
             .blocks(&[R_POWER_TAP])
             .build();
+        let charging_kind = r
+            .block_entity_type(CHARGE_PORT)
+            .blocks(&[CHARGE_PORT])
+            .build();
+        let reinforced_charging_kind = r
+            .block_entity_type(R_CHARGE_PORT)
+            .blocks(&[R_CHARGE_PORT])
+            .build();
         r.block_entity_part(&controller, ControllerPart)
             .expect("a block entity type this mod declares takes its own part");
         r.block_entity_part(&reinforced_controller, ControllerPart)
@@ -675,6 +705,10 @@ impl Hooks for Mod {
         r.block_entity_part(&tap_kind, TapPart)
             .expect("a block entity type this mod declares takes its own part");
         r.block_entity_part(&reinforced_tap_kind, TapPart)
+            .expect("a block entity type this mod declares takes its own part");
+        r.block_entity_part(&charging_kind, ChargingPortPart)
+            .expect("a block entity type this mod declares takes its own part");
+        r.block_entity_part(&reinforced_charging_kind, ChargingPortPart)
             .expect("a block entity type this mod declares takes its own part");
         r.block_capability(&ENERGY, &controller_block, |_host, at, _state, entity| {
             entity.map(|_| Box::new(ReactorInput { at }) as Box<dyn EnergyHandler>)
@@ -819,6 +853,15 @@ impl Hooks for Mod {
                 }
                 format!("Power port is {direction}")
             }
+            CHARGE_PORT | R_CHARGE_PORT => {
+                // Upstream's GUI eject button: the input item moves to the
+                // output slot (or stays if that slot is taken).
+                if eject_charged(host, level, pos) {
+                    "Charging Port: item ejected".to_owned()
+                } else {
+                    "Charging Port: nothing ejected".to_owned()
+                }
+            }
             _ => return Flow::Continue,
         };
         match host.player(event.click.player) {
@@ -932,6 +975,10 @@ struct ControllerPart;
 struct PortPart;
 /// The FE face (`MultiblockReactorPowerTapEntity`).
 struct TapPart;
+/// The item charger in the shell (`ReactorChargingPortEntity`): its slots
+/// hold the item being charged and the finished one; the master controller
+/// does the charging, as it reaches into the access port's slot.
+struct ChargingPortPart;
 
 #[mod_api::horizon_part]
 impl BlockPart for ControllerPart {}
@@ -986,6 +1033,7 @@ impl BlockEntityPart for ControllerPart {
         }
         reactor.tick(&formed.design);
         fill_taps(host, level, &formed, &mut reactor);
+        charge_ports(host, level, &formed, &mut reactor);
         store_reactor(&mut event.entity.nbt, &reactor);
     }
 }
@@ -1043,6 +1091,28 @@ impl BlockEntityPart for TapPart {
         {
             queue.push((level, event.pos));
         }
+    }
+}
+
+#[mod_api::horizon_part]
+impl BlockPart for ChargingPortPart {}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for ChargingPortPart {
+    fn block_entity(
+        &self,
+        _level: LevelSide,
+        _event: &mut BlockEntityEvent<'_>,
+    ) -> Option<Compound> {
+        Some(Compound::new())
+    }
+
+    fn block_entity_ticks(&self, _host: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    /// The port itself does nothing on its tick: the controller charges its slot.
+    fn block_entity_tick(&self, _host: &mut dyn ServerHost, _event: &mut BlockEntityTickEvent<'_>) {
     }
 }
 
@@ -1485,6 +1555,7 @@ fn part_of(name: &str) -> Option<Part> {
         CONTROL_ROD | R_CONTROL_ROD => Part::ControlRod,
         ACCESS_PORT | R_ACCESS_PORT => Part::AccessPort,
         POWER_TAP | R_POWER_TAP => Part::PowerTap,
+        CHARGE_PORT | R_CHARGE_PORT => Part::ChargingPortFE,
         _ => return None,
     })
 }
@@ -1492,11 +1563,10 @@ fn part_of(name: &str) -> Option<Part> {
 /// The variant a reactor block id belongs to, if it is a reactor part.
 fn variant_of(name: &str) -> Option<ReactorVariant> {
     Some(match name {
-        CASING | GLASS | CONTROLLER | FUEL_ROD | CONTROL_ROD | ACCESS_PORT | POWER_TAP => {
-            ReactorVariant::Basic
-        }
+        CASING | GLASS | CONTROLLER | FUEL_ROD | CONTROL_ROD | ACCESS_PORT | POWER_TAP
+        | CHARGE_PORT => ReactorVariant::Basic,
         R_CASING | R_GLASS | R_CONTROLLER | R_FUEL_ROD | R_CONTROL_ROD | R_ACCESS_PORT
-        | R_POWER_TAP => ReactorVariant::Reinforced,
+        | R_POWER_TAP | R_CHARGE_PORT => ReactorVariant::Reinforced,
         _ => return None,
     })
 }
@@ -1687,6 +1757,104 @@ fn fill_taps(host: &mut dyn ServerHost, level: LevelRef, formed: &Formed, reacto
     }
 }
 
+/// One tick of the charging ports (`ChargingPortHandlerForgeEnergy.outputEnergy`):
+/// each port offers its input item the variant's charger rate, capped by what
+/// the buffer holds, through the item's `horizon:item_energy` handler. Only
+/// what the item actually took leaves the buffer (upstream adds the offered
+/// transfer, not the accepted one — the gate log's defect fix), and an item
+/// that takes nothing more — full, or refusing — is ejected to the output
+/// slot, as upstream ejects on a zero receive. An item with no energy
+/// handler is left alone and the buffer is untouched. Ports are served in
+/// scan order after the taps are filled; upstream splits the buffer equally
+/// among every connected port instead (recorded deviation — with one port
+/// the offer is the same).
+fn charge_ports(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    formed: &Formed,
+    reactor: &mut Reactor,
+) {
+    for port in &formed.shape.charging_ports {
+        let offer = formed.design.variant.charge_offer(reactor.energy);
+        if offer == 0 {
+            continue;
+        }
+        let place = ItemPlace::BlockEntity {
+            level,
+            pos: *port,
+            side: None,
+            slot: CHARGE_INPUT_SLOT,
+        };
+        let Some(handler) = place.capability(host, &ITEM_ENERGY) else {
+            continue;
+        };
+        if handler.amount(host) >= handler.capacity(host) {
+            eject_charged(host, level, *port);
+            continue;
+        }
+        let moved = host
+            .transaction(|host, tx| -> Result<u32, ()> { Ok(handler.insert(host, tx, offer)) })
+            .unwrap_or(0);
+        if moved == 0 {
+            eject_charged(host, level, *port);
+            continue;
+        }
+        reactor.energy -= f64::from(moved);
+        let full = place
+            .capability(host, &ITEM_ENERGY)
+            .is_some_and(|handler| handler.amount(host) >= handler.capacity(host));
+        if full {
+            eject_charged(host, level, *port);
+        }
+    }
+}
+
+/// Upstream's `eject`: the input slot's stack moves to the first empty output
+/// slot (there is one), or stays where it is. Answers whether anything moved.
+fn eject_charged(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> bool {
+    let Some(entity) = host.block_entity(level, pos) else {
+        return false;
+    };
+    if !matches!(
+        entity.item_slot(host, CHARGE_INPUT_SLOT as u32),
+        Ok(Some(_))
+    ) {
+        return false;
+    }
+    if matches!(
+        entity.item_slot(host, CHARGE_OUTPUT_SLOT as u32),
+        Ok(Some(_))
+    ) {
+        return false;
+    }
+    host.transaction(|host, tx| -> Result<bool, ()> {
+        let Some(entity) = host.block_entity(level, pos) else {
+            return Ok(false);
+        };
+        let Ok(Some(stack)) = entity.item_slot(host, CHARGE_INPUT_SLOT as u32) else {
+            return Ok(false);
+        };
+        if matches!(
+            entity.item_slot(host, CHARGE_OUTPUT_SLOT as u32),
+            Ok(Some(_))
+        ) {
+            return Ok(false);
+        }
+        let moved = matches!(
+            entity.set_item_slot(host, tx, CHARGE_INPUT_SLOT as u32, None),
+            Ok(true)
+        ) && matches!(
+            entity.set_item_slot(host, tx, CHARGE_OUTPUT_SLOT as u32, Some(stack)),
+            Ok(true)
+        );
+        if moved {
+            let _ = entity.set_changed(host);
+        }
+        Ok(moved)
+    })
+    .unwrap_or(false)
+}
+
 /// `IPowerPortHandler.extractFromSides` at the extraction rate, into every side whose neighbour
 /// takes FE. The move is one transaction: put into the neighbour first, then take the same
 /// amount out of the tap, so a refused insert creates no energy.
@@ -1815,6 +1983,38 @@ fn set_insertion_text(host: &mut dyn ServerHost, pos: [i32; 3], percent: i32) ->
 }
 
 /// The block's state, as `/bigreactors status` prints it: one line the harness parses.
+/// One charging-port slot as the status readout names it: the item and count,
+/// and its held FE through the item energy capability when it answers one.
+fn charge_slot_text(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    slot: usize,
+) -> String {
+    let Some(entity) = host.block_entity(level, pos) else {
+        return "empty".to_owned();
+    };
+    let Ok(Some(stack)) = entity.item_slot(host, slot as u32) else {
+        return "empty".to_owned();
+    };
+    let id = stack.item().id(host);
+    let count = stack.count();
+    let place = ItemPlace::BlockEntity {
+        level,
+        pos,
+        side: None,
+        slot,
+    };
+    match place.capability(host, &ITEM_ENERGY) {
+        Some(handler) => format!(
+            "{id} x{count}, {}/{} FE",
+            handler.amount(host),
+            handler.capacity(host)
+        ),
+        None => format!("{id} x{count}, no energy buffer"),
+    }
+}
+
 fn status_text(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
     let Some(level) = in_place_level(host) else {
         return format!("No reactor block at {}, {}, {}.", pos[0], pos[1], pos[2]);
@@ -1845,7 +2045,7 @@ fn status_text(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
                         .unwrap_or_else(|| data.clone());
                     let reactor = reactor_state(&master_data);
                     format!(
-                        "Reactor at {},{},{}: formed {}x{}x{}, {} fuel rods, {} control rods, {}/{} FE, fuel {}, waste {}, heat {:.1}, fuel heat {:.1}, insertion {}%, moderators {}, active {}, t={}, scans={}, variant {}",
+                        "Reactor at {},{},{}: formed {}x{}x{}, {} fuel rods, {} control rods, {}/{} FE, fuel {}, waste {}, heat {:.1}, fuel heat {:.1}, insertion {}%, moderators {}, active {}, t={}, scans={}, variant {}, charging ports {}",
                         pos[0],
                         pos[1],
                         pos[2],
@@ -1868,7 +2068,8 @@ fn status_text(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
                         match formed.design.variant {
                             ReactorVariant::Basic => "basic",
                             ReactorVariant::Reinforced => "reinforced",
-                        }
+                        },
+                        formed.shape.charging_ports.len()
                     )
                 }
                 Err(reason) => format!(
@@ -1908,6 +2109,16 @@ fn status_text(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
                     || "empty".to_owned(),
                     |stack| format!("{} x{}", stack.item().id(host), stack.count())
                 ),
+            time
+        ),
+        CHARGE_PORT | R_CHARGE_PORT => format!(
+            "Charging Port at {},{},{}: {}, out {}, rate {} FE/t, t={}",
+            pos[0],
+            pos[1],
+            pos[2],
+            charge_slot_text(host, level, pos, CHARGE_INPUT_SLOT),
+            charge_slot_text(host, level, pos, CHARGE_OUTPUT_SLOT),
+            variant_of(&block).map_or(0, ReactorVariant::charger_rate),
             time
         ),
         ENERGIZER_CONTROLLER => {
@@ -2102,6 +2313,37 @@ mod tests {
             part_of_variant(R_GLASS, ReactorVariant::Basic),
             None,
             "reinforced glass is not a part of a basic machine"
+        );
+    }
+
+    #[test]
+    fn the_charging_ports_are_shell_parts_of_their_own_variant() {
+        // Content.java registers basic_reactorchargingportfe (Basic) and
+        // reinforced_reactorchargingportfe (Reinforced) with
+        // ReactorPartType.ChargingPortFE, and upstream isPartCompatible
+        // refuses the other variant's parts: in the scan's reader a
+        // wrong-variant charging port reads as no part (a hole).
+        assert_eq!(part_of(CHARGE_PORT), Some(Part::ChargingPortFE));
+        assert_eq!(part_of(R_CHARGE_PORT), Some(Part::ChargingPortFE));
+        assert_eq!(variant_of(CHARGE_PORT), Some(ReactorVariant::Basic));
+        assert_eq!(variant_of(R_CHARGE_PORT), Some(ReactorVariant::Reinforced));
+        assert_eq!(
+            part_of_variant(CHARGE_PORT, ReactorVariant::Basic),
+            Some(Part::ChargingPortFE)
+        );
+        assert_eq!(
+            part_of_variant(CHARGE_PORT, ReactorVariant::Reinforced),
+            None,
+            "a basic charging port is not a part of a reinforced machine"
+        );
+        assert_eq!(
+            part_of_variant(R_CHARGE_PORT, ReactorVariant::Reinforced),
+            Some(Part::ChargingPortFE)
+        );
+        assert_eq!(
+            part_of_variant(R_CHARGE_PORT, ReactorVariant::Basic),
+            None,
+            "a reinforced charging port is not a part of a basic machine"
         );
     }
 

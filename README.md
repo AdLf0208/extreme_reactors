@@ -14,10 +14,10 @@ One flat **`.hmod`** (`bigreactors.hmod`), the SDK format of 2026-11-18: content
 code in one package, so nothing else has to be installed.
 
 ```text
-horizon-mod.toml     the only manifest: id, version 0.2.11, api 0.2, the [native] pins
+horizon-mod.toml     the only manifest: id, version 0.2.12, api 0.2, the [native] pins
 Cargo.toml           one crate; the only dependency is horizon-mod-api from .horizon/sdk/
 src/lib.rs           the one #[mod_api::horizon_mod] impl Hooks (glue and Parts)
-src/runtime.rs       the pure reactor and energizer logic, 82 tests
+src/runtime.rs       the pure reactor and energizer logic, 87 tests
 assets/bigreactors/  carried blockstates, models, textures, item definitions and lang
 data/bigreactors/    carried block/item declarations, loot, recipes, a creative tab
 data/c/              the c:ingots/yellorium and c:ingots/graphite item tags
@@ -74,8 +74,15 @@ LICENSE, LICENSE-NOTICE.md, icon.png
   and unchanged capacity (216,000 FE basic, 810,000 FE reinforced) at the same
   steady rates. Glass is exterior-only: wrong-variant glass or glass inside the
   shell refuses the formation, and only casing ends a fuel assembly.
-- Carried content: the eighteen blocks with their own models and textures, yellorium
-  and graphite ingots, thirteen shaped block recipes plus two shapeless glass
+- **Charging ports**: `basic_reactorchargingportfe` and
+  `reinforced_reactorchargingportfe` are shell parts of their own variant with an
+  input slot (the item being charged) and an output slot. Each tick the master
+  controller offers the input item the variant's charger rate (250 FE/t basic,
+  25,000 FE/t reinforced) through the item's `horizon:item_energy` handler and
+  spends only what the item took; a full item ejects to the output slot, a
+  right-click ejects by hand, and an item with no energy handler is left alone.
+- Carried content: the twenty blocks with their own models and textures, yellorium
+  and graphite ingots, fifteen shaped block recipes plus two shapeless glass
   recycles, graphite smelting/blasting from
   coal/charcoal, loot tables, the vanilla `minecraft:mineable/pickaxe` and
   `minecraft:needs_stone_tool` tags, a creative tab and English names.

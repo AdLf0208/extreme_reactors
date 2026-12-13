@@ -116,8 +116,8 @@ objects → the string form (`#c:ingots/iron`).
 - **Item reactants by tag** — only `bigreactors:yellorium_ingot` is accepted;
   the `c:ingots/yellorium`/`c:ingots/uranium` tag route upstream uses is not
   read.
-- **Charging ports, creative water generator** — carried blocks not yet in the
-  slice (glass landed in 0.2.11, below).
+- **Creative water generator** — carried block not yet in the slice (glass
+  landed in 0.2.11 and the reactor charging ports in 0.2.12, below).
 
 ## Deviations
 
@@ -1750,3 +1750,230 @@ variant's `maxChargerRate`. In-game proof: a formed basic 3x3x3 with a
 charging port charges a drained energy item by exactly rate x ticks read
 from the item's energy component, the reinforced port at its 25,000/t rate,
 and the delivered 0.2.11 package FAILs the charging assertions.
+
+## Reactor charging ports — 0.2.12 (2026-12-13)
+
+Gate first (`ports/_shared/evidence/bigreactors/chargingports/gate-chargingports.log`):
+`Content.java` (tag 1.21.1-2.4.27) `:258-259` and `:309-310` register
+`basic_reactorchargingportfe` (Basic) and `reinforced_reactorchargingportfe`
+(Reinforced) as `ReactorPartType.ChargingPortFE`. `ReactorChargingPortEntity`
+extends the power tap (fixed Output direction) with
+`IChargingPortHandler.create(system, this, 1, 1)` — one input slot, one output
+slot. ZeroCore's `ChargingPortHandlerForgeEnergy.outputEnergy` offers each
+input item `min(remaining, maxTransfer)` through its
+`Capabilities.EnergyStorage.ITEM` handler and ejects the item to the output
+slot when a receive returns 0; the reactor's `performOutputCycle` distributes
+the stored buffer equally among connected ports each tick. The validators
+(`MultiblockReactor.java:1034-1105`) accept any connected part on the shell
+(frame/top/bottom/sides) and moderators only inside, and the generic
+`getPartsCount()` counts charging ports (they join `_attachedPowerTaps`), so a
+charging port in the shell keeps 27 parts at the unchanged capacities
+(216,000 basic / 810,000 reinforced); `isPartCompatible` refuses the other
+variant's port, and only casing ends a fuel assembly. Two gate discrepancies
+are recorded in the log: the jar's own tag (2.4.9, per its manifest) prices the
+reinforced charger at 5,000 FE/t, while the brief and the 2.4.27 reactor line
+every reactor slice follows say 25,000 FE/t (the reinforced extraction rate
+already shipped differs from the jar-tag the same way); and the guide says
+"any face (not on frame)" while the validators accept any exterior part — the
+code governs. **Pin surfaces (11cd443), per part:** content template
+registration on `minecraft:beacon`; `Registrar::block_container` with two slots
+(input 0, output 1); `block_entity_type`/`block_entity_part` (idle tick, the
+master controller does the work); the shell scan's `block_at` read with
+`part_of`/`variant_of`; and the item-energy capability
+(`horizon:item_energy`, `ItemPlace::BlockEntity`, `place.capability` +
+`insert` in a transaction) — all present. One absence: a chargeable item in a
+bigreactors-only game. Upstream ships no FE item, and Horizon providers are
+per-mod, so the shipped binary's increments are
+`blocked(no-item-energy-item-in-port)` and the exact-rate proof runs on a
+harness copy (`tools/make_harness_battery.py` registers
+`bigreactors:test_battery`, capacity 600,000 FE, in the copy only; evidence
+`harness-battery.diff` shows the whole difference is that one registration
+plus the item's content files).
+
+### Upstream defects fixed
+
+1. **The variant charger rate is dead upstream.** `getChargerMaxRate()` exists
+   on the variant interface and all three variants, with zero callers in
+   2.4.27 (`git grep` evidence in the gate log); a reactor charging port keeps
+   `IPowerPort`'s `MAX_VALUE` default transfer rate, so nothing caps a charge
+   at 250 / 25,000 FE/t but the item's own receive limit and the equal split.
+   The port applies the variant rate as the per-port per-tick cap — the
+   behaviour the field names and the brief requires. Worth reporting upstream;
+   not filed (orchestrator's call).
+2. **The handler deducts the offer, not the acceptance.** ZeroCore's
+   `ChargingPortHandlerForgeEnergy` adds `transfer` (what it offered) to the
+   accepted total even when `receiveEnergy` took less, so FE a near-full item
+   refused vanished from the reactor buffer. The port deducts only what
+   `insert` returned. Proven in game by the exact fill: the harness battery
+   reads exactly 600000/600000 FE at eject, never beyond, and the basic and
+   reinforced windows gain exactly rate × ticks.
+
+| Before (0.2.11) | Now (0.2.12) |
+|---|---|
+| no charging ports; `part_of` returned `None` for both ids | `Part::ChargingPortFE` in runtime (`Shape.charging_ports`, counted in parts/capacity like every connected part) and both ids in the glue (`part_of`, `variant_of`); a two-slot container (input/output), an idle BE part, and the master tick's charging pass |
+| reactor buffer left through the tap only | each charging port offers its input item `ReactorVariant::charge_offer` (250 basic / 25,000 reinforced FE/t, capped by the buffer) through `horizon:item_energy`; only the accepted amount is spent; a full or refusing item ejects to the output slot; a right-click ejects by hand; status reads the port (`Charging Port at …: <item> xN, <held>/<capacity> FE, out …, rate … FE/t`) and the reactor line gains `charging ports N` |
+| 17 carried blocks, 13 shaped recipes | 19 carried blocks (both charging ports, jar cube models/textures, loot, lang, tab, pickaxe tags), 15 shaped recipes (the jar `chargingfe` patterns with direct `minecraft:glass` for `c:glass_blocks`) |
+
+Tests, written first and watched red (`sdk-test-red.log`, TEST_EXIT:101 — 26
+errors: no `Part::ChargingPortFE`, no `CHARGE_PORT`, no `charger_rate`/
+`charge_offer`, no `Shape.charging_ports`):
+`the_variant_charger_rates_come_from_the_gate` (250 / 25,000 and the offer
+caps); `a_charging_port_counts_as_a_part_and_keeps_the_casing_capacity`
+(27 parts, `charging_ports [1,1,0]`, 216,000 basic and 810,000 reinforced);
+`charging_port_in_the_interior_is_refused` (`InsideIsNotEmpty`);
+`charging_port_as_the_fuel_assembly_base_is_refused`
+(`AssemblyDoesNotEndOnCasing`); glue
+`the_charging_ports_are_shell_parts_of_their_own_variant_only`.
+**87 tests** in all.
+
+### In-game proof (phase O, `--offscreen`, launcher builds; no screenshot taken, no visual claim)
+
+Shipped game (`native-11cd443-be261074ebbf`, phase O and the full A–O run):
+
+```
+  controller: Reactor at 128,102,-12: formed 3x3x3, 1 fuel rods, 1 control rods, 0/216000 FE, ..., variant basic, charging ports 1
+  capacity 216000 FE (10000 x 27 x 0.8), the charging port counts as a part
+  charging port: Charging Port at 127,102,-12: empty, out empty, rate 250 FE/t, t=209
+  after the wrong-variant swap: Reactor at 128,102,-12: not formed (the shell has a hole in it), ...
+  controller: Reactor at 136,102,-12: formed 3x3x3, ..., 0/810000 FE, ..., variant reinforced, charging ports 1
+  capacity 810000 FE (30000 x 27 x 1.0), reinforced charging port
+  charging port: Charging Port at 135,102,-12: empty, out empty, rate 25000 FE/t, t=284
+  charging port: Charging Port at 127,102,-12: minecraft:stone x1, no energy buffer, out empty, rate 250 FE/t, t=1000
+  after the eject click: Charging Port at 127,102,-12: empty, out minecraft:stone x1, no energy buffer, rate 250 FE/t, t=1038
+```
+
+Harness game (`native-11cd443-cba1d6aee6a6`, the shipped copy plus the battery
+registration; buffer warmed with no tap in the shell):
+
+```
+  warmed: Reactor at 128,102,-12: ..., 75474/216000 FE, ..., t=994
+  charging port: Charging Port at 127,102,-12: bigreactors:test_battery x1, 1500/600000 FE, out empty, rate 250 FE/t, t=1005
+  106 ticks: battery 1500 -> 28000 FE (+26500; expected 26500 at 250 FE/t)
+  warmed: Reactor at 136,102,-12: ..., 786669/810000 FE, ...
+  charging port: Charging Port at 135,102,-12: bigreactors:test_battery x1, 175000/600000 FE, out empty, rate 25000 FE/t, t=6187
+  11 ticks: battery 175000 -> 450000 FE (+275000; expected 275000 at 25000 FE/t)
+  charging port: Charging Port at 135,102,-12: empty, out bigreactors:test_battery x1, 600000/600000 FE, rate 25000 FE/t, t=6209
+  full battery ejected to the output slot at exactly 600000 FE
+  charging port: Charging Port at 135,102,-12: minecraft:stone x1, no energy buffer, out bigreactors:test_battery x1, 600000/600000 FE, rate 25000 FE/t, t=6237
+```
+
+- **Exact increments, parsed from the item's own readout before/after**:
+  basic **+26,500 FE in 106 ticks** (250 × 106) and reinforced **+275,000 FE
+  in 11 ticks** (25,000 × 11), tick counts from the same status line's `t=`.
+  A full reinforced battery ejects to the output slot at exactly
+  **600000/600000 FE**; a stone beside it stays `no energy buffer`.
+- **Shipped binary**: both shells form at 27 parts with capacities **216000**
+  and **810000** parsed on every read; wrong-variant ports refuse with
+  `not formed (the shell has a hole in it)` in both variants and restore; a
+  stone in the input slot takes nothing (`no energy buffer`, still in input
+  after 20 ticks with a charged buffer) and a right-click ejects it
+  (`empty, out minecraft:stone x1`).
+- **Counterfactuals, each `FAIL` + `EXIT:1`**: `SELFTEST=chargingports` flips
+  the basic expectation to 25,000 FE/t and the real **+26,500 in 106 ticks**
+  fails the flipped 2,650,000 (`e2e-O-selftest.log`); the **delivered 0.2.11
+  package** (game `native-11cd443-f640eaff6aa7` from the preserved
+  `bigreactors-0.2.11-delivered.hmod`) answers
+  `Unknown block type 'bigreactors:basic_reactorchargingportfe'` and fails
+  placing the port (`e2e-O-0211-counterfactual.log`).
+- **Same run, earlier phases**: the default full leg is `PASS` + `EXIT:0`
+  (`e2e-default.log`, phases A–O): J one simulation ~126.7 FE/t, K insertion
+  0 back at **124.54 FE/t** heat 426.1, L iron moderators **295.05 FE/t**,
+  M reinforced **158.46 FE/t** capacity 810000, N glass **114.70 / 158.46
+  FE/t** capacities 216000/810000, all holding in the same run as O. The
+  final-package O leg on the rebuilt game re-ran green (`e2e-O-final.log`).
+  Recorded attempts: harness attempt 1 matched space-separated coordinates
+  against the comma readout (`e2e-O-harness-attempt1-pos.log`); attempt 2
+  clicked the controller through the shell casing and died silently under
+  `set -e` (`e2e-O-harness-attempt2.log`, aims fixed east/north); attempt 3
+  overfilled the 400,000 FE harness battery mid-window and ejected before
+  the second snapshot (`e2e-O-harness-attempt3.log`, capacity raised to
+  600,000 and the reinforced warm to 5,000 ticks); the first default run
+  gave the charging recipes one lapis where the pattern's two `1` cells
+  need two (craft phase `FAIL`, counts fixed, re-run green).
+
+### Coverage (this slice's families)
+
+| family | status |
+|---|---|
+| charging-port block set (2 blocks: registration, jar cube models, loot, lang, tab, tags) | tested — phases A/C give/place/loot all nineteen blocks; O forms from both |
+| charging port counts as a part (capacity unchanged 216000/810000) | tested — runtime tests and phase O (capacity parsed on every read, both games) |
+| exact charge increments (250 basic / 25,000 reinforced FE/t) | tested — harness battery windows above, exact to the FE; shipped binary `blocked(no-item-energy-item-in-port)` (upstream ships no FE item; harness copy registers one) |
+| full item ejects to the output slot at exactly capacity | tested — harness leg (600000/600000) |
+| manual eject (right-click) | tested — shipped leg (stone in → stone out); harness leg auto-eject |
+| item with no energy handler takes nothing | tested — shipped stone control and harness reinforced stone control |
+| wrong-variant charging port refused | tested — runtime/glue tests; phase O exact `not formed (the shell has a hole in it)` both variants, restore re-forms |
+| charging port in the interior refused | tested — runtime test (`InsideIsNotEmpty`); no in-game leg (recorded) |
+| charging port as fuel-assembly base refused | tested — runtime test (`AssemblyDoesNotEndOnCasing`); no in-game leg (recorded) |
+| charging recipes (shaped 212/GTG/212, both variants) | tested — craft phase (id, count, ingredients consumed) |
+| GUI (slots screen, eject button, active toggle) | deviation — no menu (access-port pattern); right-click ejects; items enter via hopper/ctl container |
+| delivered 0.2.11 counterfactual (unknown charging-port ids) | tested — `FAIL` + `EXIT:1` (`e2e-O-0211-counterfactual.log`) |
+| every earlier family (reactor, energizer, content, recipes, loot, budget, partial fuel, membership, master, insertion, moderators, reinforced, glass) | tested — phases A–N in the same default run, `PASS` + `EXIT:0` |
+
+### Deviations added by this slice
+
+- **Variant charger rate applied as the cap** (upstream defect 1 above): the
+  250 / 25,000 values are the variant's own `getChargerMaxRate`, which
+  upstream never calls. The jar-tag (2.4.9) reinforced value 5,000 is not
+  followed; the reactor line follows 2.4.27 as 0.2.10's extraction rate
+  already does (gate log).
+- **Only the accepted FE is spent** (upstream defect 2 above).
+- **Sequential offers after the taps fill.** Upstream splits the whole stored
+  buffer equally among every connected active port (taps included) each
+  tick; this port fills tap buffers first, then offers each charging port the
+  variant rate from what remains, in scan order. With one charging port (the
+  proof geometry) the offer is identical; several ports or a tap competing in
+  the same tick is the recorded difference.
+- **No GUI.** Upstream's screen (input/output slots, eject button, active
+  toggle) has no pin surface here; the container exists (hopper/ctl), a
+  right-click ejects, and the reactor's on/off stays the controller click.
+  Charging runs whenever the reactor is formed and holds FE, active or not,
+  as upstream's output cycle does for an assembled passive reactor.
+- **Exact increments proven on a harness copy, not the shipped binary**
+  (gate `blocked(no-item-energy-item-in-port)`): the harness copy differs by
+  one `item_capability` registration and the battery item's files
+  (`harness-battery.diff`, `tools/make_harness_battery.py`); every line of
+  charging logic under test is byte-identical to the shipped package. The
+  shipped binary proves formation, capacity, refusals, the stone control and
+  manual eject.
+- **Any exterior shell cell forms** (frame corners included), following the
+  validators over the guide's "(not on frame)" text.
+- Wrong-variant ports surface as a hole (the 0.2.10 reader-filter pattern);
+  recipes use `minecraft:glass` for `c:glass_blocks`.
+
+### Ladder and package (0.2.12)
+
+| Step | Result |
+|---|---|
+| unit `cargo test --offline` | **87 passed, 0 failed** (`chargingports/sdk-test.log`, TEST_EXIT:0; red `sdk-test-red.log` TEST_EXIT:101) |
+| clippy `-D warnings`, `cargo fmt --check` | exit 0, 0 warnings, clean (`sdk-clippy-fmt.log`; three rustfmt layouts) |
+| package build x2 (final tree) | **136,613 B**, sha256 `7af265ca79f2639a80481536e746f2515b0a0692a3202ffe569ec5504bf6ff72`, 188 entries, `cmp` identical, no packed `Cargo.lock` (`sdk-build-final.log`) |
+| `cargo horizon-mod check` / `fits --build 11cd443...` | `bigreactors 0.2.12 (native-mod, format native-1/11cd4438.../e59da909..., for 26.3)`, `11cd443 made for`, exit 0 (`sdk-check-fits-final.log`) |
+| dialect | 41 recipe/loot files in the 26.3 dialect, exit 0 (`sdk-dialect.log`) |
+| `verify-sdk-package.py bigreactors` | **1/1**, runtime byte-identical inside the package (`verify-final.log`; its test-count line reads the older repin `sdk-test.log`, the 87-test log is `chargingports/sdk-test.log`) |
+| compiles | `BUILD_LOCAL` unset for test/clippy/fmt/build/check/fits (all forwarded; check/fits passed forwarded, no scoped local needed) |
+| in game (launcher builds `native-11cd443-be261074ebbf` shipped / `...-cba1d6aee6a6` harness / `...-f640eaff6aa7` delivered 0.2.11, `--offscreen`) | **PASS + EXIT:0** default A–O (`e2e-default.log`), O-only shipped (`e2e-O-shipped.log`), O-only harness (`e2e-O-harness.log`), final-package O (`e2e-O-final.log`) |
+| counterfactuals | `SELFTEST=chargingports` -> +26,500 FE in 106 ticks vs the flipped 25,000 FE/t expectation, `FAIL` + `EXIT:1`; delivered 0.2.11 -> `Unknown block type 'bigreactors:basic_reactorchargingportfe'`, `FAIL` + `EXIT:1` |
+| e2e locality | forwarded e2e attempted first and failed (`forwarded-e2e-attempt.log`: the remote reaches the script but has no `GAME` forwarded, `EXIT:1` — the exact e2e step); scoped `BUILD_LOCAL=1` for the e2e legs only — the game is a local launcher export and the scenario is `--offscreen` |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-review,rust-port
+
+## Next slice
+
+**The energizer charging port** (gap line: the slice-2 coverage row
+"energizer charging port, computer port, status display — not ported"; jar
+`Content.java` registers `energizerchargingportfe` as
+`EnergizerPartType.ChargingPortFE` with the same ZeroCore charging handler,
+`IChargingPortHandler.create(system, this, 1, 1)`). Fits the machines tier as
+the direct reuse of this slice's machinery on the energizer's master tick:
+gate first the energizer variant's charger rate (`EnergizerVariant
+.getChargerMaxRate`) and whether the energizer validators admit a charging
+port on the shell (exterior parts are casing/cell/controller/power port
+today; the interior is cells only), and carry the block as an energizer shell
+part with the same input/output container. Red-first unit tests: a 3x3x3
+energizer with a charging port forms at one cell and the unchanged capacity,
+a charging port inside is refused, and the charge offer is the energizer
+variant's rate. In-game proof: `/bigreactors status` on the energizer reads
+formed with a charging port, the harness battery gains exactly the energizer
+rate × ticks from the energizer's buffer (parsed before/after), a full item
+ejects at capacity, and the delivered 0.2.12 package FAILs the
+charging-port assertions (its id is unknown there).

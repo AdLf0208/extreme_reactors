@@ -95,6 +95,12 @@ pub const REINFORCED_GENERATION_EFFICIENCY: f64 = 1.0;
 pub const REINFORCED_PART_ENERGY_CAPACITY: i32 = 30_000;
 /// The reinforced variant's maximum extraction rate (same upstream line).
 pub const REINFORCED_MAX_EXTRACTION_RATE: i32 = 50_000_000;
+/// The basic variant's charging-port rate (`setMaxChargerRate(250)`,
+/// `ReactorVariant.java:39` at tag 1.21.1-2.4.27; see the gate log for the
+/// jar-tag 2.4.9 discrepancy on the reinforced value).
+pub const BASIC_CHARGER_RATE: i32 = 250;
+/// The reinforced variant's charging-port rate (same upstream line, 25,000).
+pub const REINFORCED_CHARGER_RATE: i32 = 25_000;
 
 /// A reactor variant (`ReactorVariant`): which block set the shell is made
 /// of, and the numbers that set fixes.
@@ -128,6 +134,29 @@ impl ReactorVariant {
             Self::Basic => BASIC_GENERATION_EFFICIENCY,
             Self::Reinforced => REINFORCED_GENERATION_EFFICIENCY,
         }
+    }
+
+    /// FE per tick one charging port may push into an item
+    /// (`getChargerMaxRate`). Upstream defines this on the variant but never
+    /// calls it (gate log: the reactor charging port keeps the `IPowerPort`
+    /// `MAX_VALUE` default), so applying it here is the recorded defect fix.
+    #[must_use]
+    pub fn charger_rate(self) -> i32 {
+        match self {
+            Self::Basic => BASIC_CHARGER_RATE,
+            Self::Reinforced => REINFORCED_CHARGER_RATE,
+        }
+    }
+
+    /// What one charging port may offer an item this tick: the variant rate,
+    /// capped by the whole FE the buffer holds (upstream's handler offers
+    /// `min(remaining, maxTransfer)` per input slot).
+    #[must_use]
+    pub fn charge_offer(self, buffer: f64) -> u32 {
+        let rate = u32::try_from(self.charger_rate()).unwrap_or(0);
+        let held = buffer.max(0.0).floor();
+        let held = u32::try_from(held as i64).unwrap_or(u32::MAX);
+        rate.min(held)
     }
 
     /// FE per tick the power tap may extract (`getMaxEnergyExtractionRate`).
@@ -587,6 +616,11 @@ pub enum Part {
     ControlRod,
     AccessPort,
     PowerTap,
+    /// A shell part that charges FE items in its input slot
+    /// (`ReactorPartType.ChargingPortFE`): an ordinary connected part for the
+    /// parts count and capacity, exterior-only like glass, and listed among
+    /// upstream's attached power taps (`_attachedPowerTaps`).
+    ChargingPortFE,
 }
 
 /// A formed reactor's block layout, straight from the world scan.
@@ -600,6 +634,9 @@ pub struct Shape {
     pub control_rods: u32,
     pub ports: Vec<[i32; 3]>,
     pub taps: Vec<[i32; 3]>,
+    /// Every charging port of the shell, whose input slots the master tick
+    /// charges from the buffer.
+    pub charging_ports: Vec<[i32; 3]>,
     /// Every glass block of the shell (upstream has no list for them, but naming
     /// them is how a test and the status readout can say a panel is present).
     pub glass: Vec<[i32; 3]>,
@@ -774,6 +811,7 @@ pub fn check_shape_variant(
     let mut fuel_rods = Vec::new();
     let mut ports = Vec::new();
     let mut taps = Vec::new();
+    let mut charging_ports = Vec::new();
     let mut glass = Vec::new();
     let mut controllers = Vec::new();
     let mut moderator_cells = 0u32;
@@ -809,6 +847,7 @@ pub fn check_shape_variant(
                     Some(Part::ControlRod) => control_rods.push(pos),
                     Some(Part::AccessPort) => ports.push(pos),
                     Some(Part::PowerTap) => taps.push(pos),
+                    Some(Part::ChargingPortFE) => charging_ports.push(pos),
                     Some(Part::Glass) => glass.push(pos),
                     Some(Part::Controller) => controllers.push(pos),
                     _ => {}
@@ -915,6 +954,7 @@ pub fn check_shape_variant(
         control_rods: control_rods.len() as u32,
         ports,
         taps,
+        charging_ports,
         glass,
         controllers,
         moderator_cells,
@@ -1609,6 +1649,88 @@ mod tests {
         let mut cells = big_reactor();
         cells.insert([1, 2, 1], Part::Glass);
         assert_eq!(shape_of(&cells), Err(ShapeError::InsideIsNotEmpty));
+    }
+
+    #[test]
+    fn the_variant_charger_rates_come_from_the_gate() {
+        // ReactorVariant.java (2.4.27, the reactor line): Basic
+        // .setMaxChargerRate(250), Reinforced .setMaxChargerRate(25_000).
+        // The jar-tag 2.4.9 reinforced value (5_000) is the recorded
+        // discrepancy in the gate log this slice does not follow.
+        assert_eq!(ReactorVariant::Basic.charger_rate(), 250);
+        assert_eq!(ReactorVariant::Reinforced.charger_rate(), 25_000);
+        assert_eq!(BASIC_CHARGER_RATE, 250);
+        assert_eq!(REINFORCED_CHARGER_RATE, 25_000);
+        // The per-tick offer is the variant rate, capped by what the buffer holds.
+        assert_eq!(ReactorVariant::Basic.charge_offer(1_000.9), 250);
+        assert_eq!(ReactorVariant::Basic.charge_offer(100.9), 100);
+        assert_eq!(ReactorVariant::Basic.charge_offer(0.0), 0);
+        assert_eq!(ReactorVariant::Reinforced.charge_offer(99_999.0), 25_000);
+        assert_eq!(ReactorVariant::Reinforced.charge_offer(-1.0), 0);
+    }
+
+    #[test]
+    fn a_charging_port_counts_as_a_part_and_keeps_the_casing_capacity() {
+        // Gate: ChargingPortFE is an ordinary connected part counted by
+        // getPartsCount (and listed among the attached power taps), so a
+        // shell block swapped in for the tap keeps 27 parts and the
+        // unchanged capacities (216,000 basic / 810,000 reinforced).
+        let mut cells = book_reactor();
+        cells.insert([1, 1, 0], Part::ChargingPortFE);
+        let shape = shape_of(&cells).expect("a 3x3x3 with a charging port forms");
+        assert_eq!(shape.parts, 27);
+        assert_eq!(shape.charging_ports, vec![[1, 1, 0]]);
+        assert!(shape.taps.is_empty());
+        let design = Design::try_new_variant(
+            [3, 3, 3],
+            shape.parts,
+            shape.fuel_rods,
+            shape.control_rods,
+            shape.moderation,
+            ReactorVariant::Basic,
+        )
+        .expect("the charging-port reactor designs");
+        assert_eq!(design.energy_capacity(), 216_000);
+
+        let cells = cells.clone();
+        let shape = check_shape_variant(
+            move |pos| cells.get(&pos).copied(),
+            |_| None,
+            [0, 1, 1],
+            ReactorVariant::Reinforced,
+        )
+        .expect("a reinforced 3x3x3 with a charging port forms");
+        assert_eq!(shape.parts, 27);
+        assert_eq!(shape.charging_ports, vec![[1, 1, 0]]);
+        let design = Design::try_new_variant(
+            [3, 3, 3],
+            shape.parts,
+            shape.fuel_rods,
+            shape.control_rods,
+            shape.moderation,
+            ReactorVariant::Reinforced,
+        )
+        .expect("the reinforced charging-port reactor designs");
+        assert_eq!(design.energy_capacity(), 810_000);
+    }
+
+    #[test]
+    fn charging_port_in_the_interior_is_refused() {
+        // Exterior-only, as glass: the interior admits only moderator blocks.
+        let mut cells = big_reactor();
+        cells.insert([1, 2, 1], Part::ChargingPortFE);
+        assert_eq!(shape_of(&cells), Err(ShapeError::InsideIsNotEmpty));
+    }
+
+    #[test]
+    fn charging_port_as_the_fuel_assembly_base_is_refused() {
+        // Only a Casing part ends a fuel assembly (validateFuelAssembly).
+        let mut cells = book_reactor();
+        cells.insert([1, 0, 1], Part::ChargingPortFE);
+        assert_eq!(
+            shape_of(&cells),
+            Err(ShapeError::AssemblyDoesNotEndOnCasing)
+        );
     }
 
     #[test]

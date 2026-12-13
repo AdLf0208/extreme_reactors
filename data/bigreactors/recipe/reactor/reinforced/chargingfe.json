@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "key": {
+    "1": "minecraft:lapis_block",
+    "2": "minecraft:redstone_block",
+    "G": "minecraft:glass",
+    "T": "bigreactors:reinforced_reactorpowertapfe_active"
+  },
+  "pattern": [
+    "212",
+    "GTG",
+    "212"
+  ],
+  "result": {
+    "count": 1,
+    "id": "bigreactors:reinforced_reactorchargingportfe"
+  }
+}

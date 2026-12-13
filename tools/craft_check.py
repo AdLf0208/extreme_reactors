@@ -346,6 +346,32 @@ def main():
         "bigreactors:reinforced_reactorcasing", 1, "bigreactors:reinforced_reactorglass",
     )
 
+    # --- the charging ports (0.2.12): shaped 212/GTG/212 ------------------
+    check(
+        "basic reactor charging port: lapis, redstone, glass and the basic tap",
+        [("minecraft:lapis_lazuli", 2), ("minecraft:redstone", 4),
+         ("minecraft:glass", 2), ("bigreactors:basic_reactorpowertapfe_active", 1)],
+        [
+            ("minecraft:redstone", every(100, 102, 106, 108)),
+            ("minecraft:lapis_lazuli", every(101, 107)),
+            ("minecraft:glass", every(103, 105)),
+            ("bigreactors:basic_reactorpowertapfe_active", every(104)),
+        ],
+        "bigreactors:basic_reactorchargingportfe", 1, "bigreactors:basic_reactorpowertapfe_active",
+    )
+    check(
+        "reinforced reactor charging port: lapis block, redstone block, glass and the reinforced tap",
+        [("minecraft:lapis_block", 2), ("minecraft:redstone_block", 4),
+         ("minecraft:glass", 2), ("bigreactors:reinforced_reactorpowertapfe_active", 1)],
+        [
+            ("minecraft:redstone_block", every(100, 102, 106, 108)),
+            ("minecraft:lapis_block", every(101, 107)),
+            ("minecraft:glass", every(103, 105)),
+            ("bigreactors:reinforced_reactorpowertapfe_active", every(104)),
+        ],
+        "bigreactors:reinforced_reactorchargingportfe", 1, "bigreactors:reinforced_reactorpowertapfe_active",
+    )
+
     # --- controls: a wrong ingredient leaves the result empty -------------
     empty_control(
         "energizer casing with a stick where the gold block goes",
@@ -372,7 +398,7 @@ def main():
         for failure in failures:
             print(f"FAIL: {failure}", file=sys.stderr)
         raise SystemExit(1)
-    print("recipe PASS: all thirteen carried shaped recipes and the two shapeless glass recycles "
+    print("recipe PASS: all fifteen carried shaped recipes and the two shapeless glass recycles "
           "craft with their declared id and count, their ingredients are consumed, "
           "and both wrong-ingredient controls leave the result empty")
 

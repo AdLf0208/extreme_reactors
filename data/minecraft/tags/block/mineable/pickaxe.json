@@ -17,6 +17,8 @@
     "bigreactors:reinforced_reactorsolidaccessport",
     "bigreactors:reinforced_reactorpowertapfe_active",
     "bigreactors:basic_reactorglass",
-    "bigreactors:reinforced_reactorglass"
+    "bigreactors:reinforced_reactorglass",
+    "bigreactors:basic_reactorchargingportfe",
+    "bigreactors:reinforced_reactorchargingportfe"
   ]
 }
