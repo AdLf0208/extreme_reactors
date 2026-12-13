@@ -99,8 +99,9 @@ objects → the string form (`#c:ingots/iron`).
 - **Ores and the metal chain** — yellorite ore (worldgen), the ore blocks, raw
   yellorium, and the reprocessor's cyanite → yellorium loop. The ingots are
   obtainable only by `give` until then.
-- **The reinforced variant** — a second block set with 1.0 efficiency, 1,000
-  block max size and a 30,000 FE part capacity.
+- **The reinforced variant** — done in 0.2.10 (below): a second block set with
+  1.0 efficiency, a config-gated 32x48x32 max size and a 30,000 FE part
+  capacity.
 - **Differing per-assembly insertions** — `blocked(ReactorFuelRodEntity._controlRod)`:
   set-all insertion landed in 0.2.8; separate values per assembly need the
   per-fuel-rod link the aggregated tick does not have.
@@ -1421,21 +1422,167 @@ fuel 3978/22, heats 216.6/402.0); glue `the_vanilla_storage_blocks_are_the_regis
 
 Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-port
 
+## The reinforced variant — 0.2.10 (2026-12-13)
+
+Gate first (`ports/_shared/evidence/bigreactors/reinforced/gate-reinforced.log`):
+`ReactorVariant.java:44-57` — Reinforced is `Builder.create(1000)` ("using 1000
+here so the config values will win"), part capacity 30,000 (basic 10,000),
+generation efficiency 1.0 (basic 0.8), extraction 50,000,000/t (basic 50,000),
+strength 6.0/6.0. The config default gated first: `config/Reactor.java:39,46`
+gives `maxReactorHeight` 48 and `maxReactorSize` 32, and
+`getMaximumXSize/YSize/ZSize` take `min(config, Builder max)`
+(`ReactorVariant.java:83-95`), so Reinforced resolves to **32×48×32** while
+Basic (`Builder.create(5)`) stays 5×5×5. Capacity is
+`part × parts × (multiplier × efficiency)` (`MultiblockReactor.java:834-838`)
+and generation multiplies by the same efficiency (`ReactorLogic.java:324-332`);
+a 3x3x3 therefore holds 30,000 × 27 × 1.0 = **810,000 FE** against basic's
+216,000. The radiation-attenuation values (0.75/0.15 vs 0.9/0.1) have no caller
+in the reactor tick (grep evidence in the gate log), so they change nothing
+here. Block registration is `Content.java`'s "reactor reinforced" region (six
+blocks carried; glass/fluid/passive/charging/redstone/computer/creative stay
+gaps). Pin surfaces per part are the ones Basic already uses, per block id:
+content template registration, `Registrar::block_container`,
+`Registrar::block_energy` (reinforced tap capacity 50,000,000 fits its `i32`),
+`block_entity_type`/`block_entity_part` and the controller's energy receive
+face (`capacity()` derives from the variant-parameterised `Design`).
+
+| Before (0.2.9) | Now (0.2.10) |
+|---|---|
+| basic constants hard-coded: 10,000 FE/part, 0.8 efficiency, 50,000 extraction, 5-wide scan | `ReactorVariant` in runtime (part capacity, efficiency, extraction, per-axis max sizes); `Design` and `Shape` carry the variant, `energy_capacity()`/generation use it |
+| one six-block set | the reinforced six (casing/controller/fuel rod/control rod/solid access port/active FE tap) with jar models/textures, loot, lang, creative tab, pickaxe tags and hardness 6.0 |
+| scan had one size bound | `check_shape_variant` (Basic delegates): per-axis maxima and a flood cap that grows with the allowed box; the glue's part reader refuses the other variant's blocks (upstream `isPartCompatible`), so a mixed shell reads as a hole |
+| tap buffer 50,000 for every tap | per-variant: the tap fills/pushes one tick of its variant's extraction rate; status gains `variant basic\|reinforced` and the reinforced tap reads `/50000000` |
+
+Tests, written first and watched red (`sdk-test-red.log`, TEST_EXIT:101 — no
+`ReactorVariant`, no `REINFORCED_*`, no `try_new_variant`/`check_shape_variant`):
+`the_reinforced_variant_constants_match_the_jar`;
+`reinforced_3x3x3_at_4000mb_predicts_the_steady_rate_and_burn` — **158.495235
+FE/t** averaged over ticks 301-400, fuel 3989 / waste 11, heats 426.3003 /
+2084.8012, capacity 810,000, all predicted by the independent transcription
+`predict-reinforced.py` *before* the Rust (its sanity leg reproduces the basic
+126.796188 FE/t exactly; the heat trajectory is efficiency-independent because
+the transferred energy is subtracted from reactor heat in full, so only
+generated FE scales); `a_six_wide_shell_forms_only_as_reinforced` (basic
+rejects a 6-wide shell during the walk, reinforced accepts it under the
+32/48/32 config gate); glue
+`the_reinforced_blocks_are_the_same_parts_of_the_other_variant` (part and
+variant maps, mixed-variant refusal). **77 tests** in all.
+
+### In-game proof (phase M, `--offscreen`, launcher build `native-11cd443-d8e00f6e3434`; no screenshot taken, no visual claim)
+
+```
+  controller: Reactor at 118,102,20: formed 3x3x3, 1 fuel rods, 1 control rods, 0/810000 FE, fuel 4000, waste 0, heat 20.0, fuel heat 0.0, insertion 0%, moderators 0, active false, t=11209, scans=0, variant reinforced
+  tap: Power Tap at 119,102,20: 48239/50000000 FE, t=11564
+  114 ticks: 48239 -> 66305 FE, 158.47 FE/t reinforced (predicted 158.50); fuel 3991 -> 3988 mB (3 in window)
+  reinforced steady: 158.47 FE/t, 3 mB in 114 ticks, heat 426.2, fuel heat 2084.5, capacity 810000
+```
+
+- **Capacity parsed from status: 810000 FE** (30,000 × 27 × 1.0) with
+  `variant reinforced`; the tap reads `/50000000` — its variant's extraction
+  rate, not basic's 50,000.
+- **Rate/burn/heats hit the prediction**: 158.47 FE/t over the 114-tick window
+  (predicted 158.50; the M-only leg read 158.48 over 111 ticks), heats
+  **426.2 / 2084.5** against predicted 426.3 / 2084.8, burn 3 mB in the window
+  and fuel 3988 / waste 12 after ~514 ticks — the reinforced efficiency scales
+  generated FE only, exactly as the transcription computed.
+- **Basic is unchanged in the same run**: phases D/J/K reproduce 126.8 FE/t
+  (D steady window 129.9 and trajectory heat 425.8, J one simulation at
+  126.7 FE/t, K insertion 0 back at **126.72 FE/t**, heat 426.1), and every
+  status line now ends `variant basic`.
+- Counterfactuals, each `FAIL` + `EXIT:1`: `SELFTEST=reinforced` flips the
+  window to the basic band (118–132) and the real **158.47 FE/t** fails it
+  (`e2e-reinforced-selftest.log`); the **delivered 0.2.9 package** (game
+  `native-11cd443-9bf17aa8fe1d` built from the preserved
+  `bigreactors-0.2.9-delivered.hmod`) answers `Unknown block type
+  'bigreactors:reinforced_reactorcasing'` and fails placing the fuel rod
+  (`e2e-029-counterfactual.log`). After that leg the launcher export cache
+  holds the 0.2.9 game; the deliverable is the package in the port.
+- Phases A–L are unchanged and green in the same default run (`PASS` +
+  `EXIT:0`, `e2e-default.log`): 17 ids give-able, 15 blocks place, all eleven
+  shaped recipes craft (the two carried reinforced ones included), 15+1 loot
+  drops, L iron moderators at **295.09 FE/t**, J one simulation, K insertion
+  50 at 90.30 FE/t, G `yellorium_ingot x3`, H old port `not formed`, budget
+  `scans=4`, I `visits=2` on / `visits=0` off. The M-only leg on the final
+  package read 158.48 FE/t (`e2e-M.log`).
+
+### Coverage (this slice's families)
+
+| family | status |
+|---|---|
+| reinforced block set (6 blocks: registration, models, loot, lang, tab) | tested — phases A/C give/place/loot all fifteen blocks; M forms from them |
+| variant-parameterised capacity (30,000 × parts × 1.0) | tested — runtime tests and phase M (`810000` parsed) |
+| variant-parameterised generation (efficiency 1.0) | tested — runtime prediction test and phase M (158.47 FE/t, heats exact) |
+| variant extraction rate (50,000,000/t tap) | tested — phase M tap readout `/50000000` and fill/push accounting |
+| config max size (32×48×32 reinforced, 5 basic) | tested — runtime six-wide shell test (basic refuses in the walk, reinforced forms); a full 32×48×32 build is not proven in game |
+| mixed-variant shell refused | tested — glue `part_of_variant` test; in-game mixed-shell leg not run (recorded) |
+| basic 3x3x3 unchanged (126.8 FE/t) | tested — phases D/J/K in the same default run |
+| reinforced controller/access-port recipes (2 carried) | tested — craft phase (id, count, ingredients consumed) |
+| steel-gated reinforced recipes (casing, fuel rod, control rod, access port) | not carried — `c:ingots/steel` has no member in the port; blocks are give-able (deviation below) |
+| reinforced glass, fluid ports/access port, passive tap, charging/redstone/computer/creative ports | not ported — recorded gaps, unchanged from Basic |
+| delivered 0.2.9 counterfactual (unknown ids) | tested — `FAIL` + `EXIT:1` (`e2e-029-counterfactual.log`) |
+| every earlier family (energizer, recipes, loot, budget, partial fuel, membership, master, insertion, moderators) | tested — phases A–L in the same default run |
+
+### Deviations added by this slice
+
+- **Variant refusal is by reader filter.** Upstream's assembled machine
+  refuses the other variant's parts (`isPartCompatible`); here the scan's
+  part reader only recognises the origin block's variant, so a mixed shell
+  surfaces as a hole in the shell rather than a variant error. The formed
+  geometry is the same either way.
+- **Unformed reach is over-approximated for reinforced.** An unformed
+  reinforced group reserves a 47-block cube around its controller (Y is
+  exact at 48; X/Z over-approximate 32), so invalidation drops its proof
+  more readily than upstream's box arithmetic would. A pause, never a
+  wrong formation.
+- **Four reinforced recipes are not carried.** Their jar patterns are gated
+  on `c:ingots/steel` (the casing recipe is not-empty-tag gated on steel),
+  and the port has no steel ingot — the tag never resolves in Horizon, so
+  those recipes would be dead data. The controller and active-tap recipes
+  (steel-free in the jar) are carried with direct ids and crafted in the
+  craft phase. Reinforced casing/fuel rod/control rod/access port are
+  give-able until a steel chain exists, like the energizer cell.
+- **The tap's buffer is one tick of its variant's extraction rate** (the
+  slice-1 approximation, now per variant): 50,000,000 FE for reinforced.
+  Upstream exposes the whole reactor buffer through the tap at that rate;
+  the accounting (reactor + tap) is conserved either way.
+- **Radiation attenuation (0.75/0.15) is not modelled**: no caller consumes
+  it in the reactor tick upstream (gate log), so there is nothing to model.
+
+### Ladder and package (0.2.10)
+
+| Step | Result |
+|---|---|
+| unit `cargo test --offline` | **77 passed, 0 failed** (`reinforced/sdk-test.log`, TEST_EXIT:0; red `sdk-test-red.log` TEST_EXIT:101) |
+| clippy `-D warnings`, `cargo fmt --check` | exit 0, 0 warnings, clean (`sdk-clippy-fmt.log`; one digit-grouping lint and three rustfmt layouts fixed on the first pass) |
+| package build x2 | **118,860 B**, sha256 `de2c11019b35ea065a8d176d462a0520b68e5ebd0086ab96c352c605fafffa38`, 152 entries, `cmp` identical, no packed `Cargo.lock` (`sdk-build.log`) |
+| `cargo horizon-mod check` / `fits --build 11cd443…` | `bigreactors 0.2.10 (native-mod, format native-1/11cd4438…/e59da909…, for 26.3)`, `11cd443 made for`, exit 0 (`sdk-check-fits-forwarded.log`) |
+| dialect | 31 recipe/loot files in the 26.3 dialect, exit 0 (`sdk-dialect.log`) |
+| `verify-sdk-package.py bigreactors` | **1/1**, runtime byte-identical inside the package (sha256 `f286545d373b…`) (`verify.log`; its test-count line reads the older repin `sdk-test.log`, the 77-test log is `reinforced/sdk-test.log`) |
+| compiles | `BUILD_LOCAL` unset for test/clippy/fmt/build/check/fits (all forwarded; check/fits passed forwarded, no scoped local needed) |
+| in game (launcher build `native-11cd443-d8e00f6e3434`, `--offscreen`) | **PASS + EXIT:0** default A–M (`e2e-default.log`) and M-only (`e2e-M.log`) |
+| counterfactuals | `SELFTEST=reinforced` → 158.47 FE/t vs the flipped basic band, `FAIL` + `EXIT:1`; delivered 0.2.9 (game `native-11cd443-9bf17aa8fe1d`) → `Unknown block type 'bigreactors:reinforced_reactorcasing'`, `FAIL: expected …reinforced_reactorfuelrod… got 'minecraft:air'` + `EXIT:1` |
+| e2e locality | forwarded e2e attempted first and failed (`forwarded-e2e-attempt.log`: the remote reaches the script but has no `GAME` forwarded, `EXIT:1`); scoped `BUILD_LOCAL=1` for the e2e legs only — the game is a local launcher export and the scenario is `--offscreen` (an earlier `e2e-M-attempt1.log` used a wrong relative script path and died `EXIT:127` before launch; recorded, not evidence) |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-review,rust-port
+
 ## Next slice
 
-**The reinforced reactor variant** (gap line: "The reinforced variant — a
-second block set with 1.0 efficiency, 1,000 block max size and a 30,000 FE
-part capacity"; upstream `ReactorVariant.java:44-57`: part capacity 30,000,
-generation efficiency 1.0f vs basic 0.8, extraction 50,000,000/t, max size
-from config (gate it at slice start)). Fits the machines tier: carry the
-reinforced block set from the jar (casing/controller/fuel rod/control rod/
-solid access port/power tap), teach the scan the variant from its shell
-blocks, and parameterise `Design` (capacity, generation efficiency,
-extraction, max side) instead of the basic constants. Red-first unit test
-predicts the reinforced 3x3x3 steady rate at 4,000 mB from the variant
-constants by independent transcription. In-game proof: build the reinforced
-3x3x3, assert formed, fuel it 4,000 mB, and assert the parsed
-`/bigreactors status` steady rate/burn/heats hit the predicted reinforced
-values while the basic 3x3x3 in the same run still reproduces 126.8 FE/t;
-delivered 0.2.9 must FAIL the reinforced assertion (its block ids are
-unknown there).
+**The reactor glass blocks** (gap line: "Charging ports, creative water
+generator, glass — carried blocks not yet in the slice"; jar
+`Content.java` registers `basic_reactorglass` and `reinforced_reactorglass`
+as reactor parts of their variants). Fits the machines tier as the smallest
+remaining content family that the existing scan can express: carry both
+glass blocks from the jar (single-variant blockstate/model/texture like the
+casing, loot, lang, tab, pickaxe tags, hardness per its variant), map them
+in the glue to a shell part of their own variant, and let the variant-aware
+scan count them as shell parts. Gate first: the jar's glass part type and
+whether `getPartsCount`/capacity counts a glass shell block the same as
+casing, and whether glass is exterior-only (an interior glass cell must not
+form). Red-first unit tests: a 3x3x3 with one glass shell block forms at
+27 parts and the unchanged capacity (216,000 basic / 810,000 reinforced),
+glass in the wrong variant's shell is refused, and glass in the interior is
+refused. In-game proof: build a basic 3x3x3 with a glass side panel,
+`/bigreactors status` reads formed with capacity 216000 and fuelled steady
+rate still 126.8 FE/t, the reinforced shell with reinforced glass reads
+810000, and the delivered 0.2.10 package FAILs the glass assertions (its
+glass ids are unknown there).

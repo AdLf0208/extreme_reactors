@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "key": {
+    "C": "bigreactors:reinforced_reactorcasing",
+    "D": "minecraft:diamond_block",
+    "R": "minecraft:redstone",
+    "X": "minecraft:comparator",
+    "Y": "bigreactors:yellorium_ingot"
+  },
+  "pattern": [
+    "CXC",
+    "YDY",
+    "CRC"
+  ],
+  "result": {
+    "count": 1,
+    "id": "bigreactors:reinforced_reactorcontroller"
+  }
+}

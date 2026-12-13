@@ -24,8 +24,8 @@ use crate::runtime::{
     BASIC_MAX_EXTRACTION_RATE, Design, ENERGIZER_MAX_SIDE, Energizer, EnergizerDesign,
     EnergizerPart, EnergizerShape, IoDirection, MODERATOR_COPPER_BLOCK, MODERATOR_DIAMOND_BLOCK,
     MODERATOR_EMERALD_BLOCK, MODERATOR_GLASS_BLOCK, MODERATOR_GOLD_BLOCK, MODERATOR_ICE,
-    MODERATOR_IRON_BLOCK, MODERATOR_NETHERITE_BLOCK, Moderator, Part, Reactor, Shape,
-    check_energizer_shape, check_shape,
+    MODERATOR_IRON_BLOCK, MODERATOR_NETHERITE_BLOCK, Moderator, Part, Reactor, ReactorVariant,
+    Shape, check_energizer_shape, check_shape_variant,
 };
 
 /// The six blocks of the slice (`ReactorPartType` in the jar's own registry).
@@ -35,10 +35,19 @@ const FUEL_ROD: &str = "bigreactors:basic_reactorfuelrod";
 const CONTROL_ROD: &str = "bigreactors:basic_reactorcontrolrod";
 const ACCESS_PORT: &str = "bigreactors:basic_reactorsolidaccessport";
 const POWER_TAP: &str = "bigreactors:basic_reactorpowertapfe_active";
+/// The reinforced variant's six blocks (`Content.java` region "reactor reinforced").
+const R_CASING: &str = "bigreactors:reinforced_reactorcasing";
+const R_CONTROLLER: &str = "bigreactors:reinforced_reactorcontroller";
+const R_FUEL_ROD: &str = "bigreactors:reinforced_reactorfuelrod";
+const R_CONTROL_ROD: &str = "bigreactors:reinforced_reactorcontrolrod";
+const R_ACCESS_PORT: &str = "bigreactors:reinforced_reactorsolidaccessport";
+const R_POWER_TAP: &str = "bigreactors:reinforced_reactorpowertapfe_active";
 /// The one item the access port turns into fuel (upstream's Yellorium reactant).
 const YELLORIUM_INGOT: &str = "bigreactors:yellorium_ingot";
-/// The tap's buffer: one tick's extraction rate, upstream's `maxEnergyExtractionRate`.
+/// The basic tap's buffer: one tick's extraction rate, upstream's `maxEnergyExtractionRate`.
 const TAP_CAPACITY: i32 = BASIC_MAX_EXTRACTION_RATE;
+/// The reinforced tap's buffer: its variant's extraction rate, 50,000,000 FE/t.
+const R_TAP_CAPACITY: i32 = crate::runtime::REINFORCED_MAX_EXTRACTION_RATE;
 /// The access port's one slot (upstream's in/out port; slice 1 has the inlet).
 const PORT_SLOTS: usize = 1;
 /// The readout's usage and operator level. It names a container's contents at
@@ -97,9 +106,21 @@ const SCANS_PER_TICK: u32 = 4;
 const UNPROVEN: &str = "the shape is waiting to be re-checked";
 
 /// How far from a controller an unformed basic reactor may still reach: the largest
-/// box is 5 on a side (`MAX_SIDE` in [`runtime`], private there), so a group one
-/// block short of it can still grow into one.
+/// box is 5 on a side, so a group one block short of it can still grow into one.
 const REACTOR_REACH: i32 = 4;
+/// The same reach for a reinforced reactor: the config-gated largest box is
+/// 32×48×32, so an unformed group can reach 47 blocks from its controller
+/// (over-approximating X/Z, exact on Y).
+const REINFORCED_REACTOR_REACH: i32 = 47;
+
+/// The unformed reach for a scan asked from `pos`: reinforced controllers
+/// prove (and lose) a much larger box than basic ones.
+fn reactor_reach(host: &dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> i32 {
+    match block_at(host, level, pos).and_then(|name| variant_of(&name)) {
+        Some(ReactorVariant::Reinforced) => REINFORCED_REACTOR_REACH,
+        _ => REACTOR_REACH,
+    }
+}
 
 /// What a caller expects a fresh scan to cost.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -401,21 +422,15 @@ type Scanned<T> = (T, [i32; 3], [i32; 3], Vec<[i32; 3]>);
 /// The reactor formation at this controller, from the cache when the topology is
 /// unchanged. A fresh scan is charged to this tick's budget.
 fn cached_scan(host: &dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> Answer<Formed> {
-    cached(&FORMED, host, level, pos, Budget::Tick, REACTOR_REACH, scan)
+    let reach = reactor_reach(host, level, pos);
+    cached(&FORMED, host, level, pos, Budget::Tick, reach, scan)
 }
 
 /// The same for a player's click, a command or a capability call: one scan, because
 /// it is a single user action rather than per-tick work.
 fn read_scan(host: &dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> Answer<Formed> {
-    cached(
-        &FORMED,
-        host,
-        level,
-        pos,
-        Budget::Action,
-        REACTOR_REACH,
-        scan,
-    )
+    let reach = reactor_reach(host, level, pos);
+    cached(&FORMED, host, level, pos, Budget::Action, reach, scan)
 }
 
 /// The energizer formation at this controller, charged to the tick's budget.
@@ -579,27 +594,29 @@ impl Hooks for Mod {
     fn register(&self, r: &mut dyn Registrar, _cx: &RegistrationContext) {
         let port = r.block_key(ACCESS_PORT);
         let tap = r.block_key(POWER_TAP);
-        r.block_container(
-            &port,
-            ModContainer {
-                slots: PORT_SLOTS,
-                faces: std::array::from_fn(|_| (0..PORT_SLOTS).collect()),
-                inputs: (0..PORT_SLOTS).collect(),
-                outputs: Vec::new(),
-                menu: None,
-            },
-        );
-        // Upstream's active tap only gives; every face may drain it.
-        r.block_energy(
-            &tap,
-            ModEnergyBuffer {
-                capacity: TAP_CAPACITY,
-                max_insert: 0,
-                max_extract: TAP_CAPACITY,
-                insert_faces: [false; 6],
-                extract_faces: [true; 6],
-            },
-        );
+        let r_port = r.block_key(R_ACCESS_PORT);
+        let r_tap = r.block_key(R_POWER_TAP);
+        let access_container = || ModContainer {
+            slots: PORT_SLOTS,
+            faces: std::array::from_fn(|_| (0..PORT_SLOTS).collect()),
+            inputs: (0..PORT_SLOTS).collect(),
+            outputs: Vec::new(),
+            menu: None,
+        };
+        r.block_container(&port, access_container());
+        r.block_container(&r_port, access_container());
+        // Upstream's active tap only gives; every face may drain it. Each
+        // variant's tap buffers one tick of its own extraction rate
+        // (basic 50,000 FE/t, reinforced 50,000,000 FE/t).
+        let tap_buffer = |capacity: i32| ModEnergyBuffer {
+            capacity,
+            max_insert: 0,
+            max_extract: capacity,
+            insert_faces: [false; 6],
+            extract_faces: [true; 6],
+        };
+        r.block_energy(&tap, tap_buffer(TAP_CAPACITY));
+        r.block_energy(&r_tap, tap_buffer(R_TAP_CAPACITY));
         // The energizer: the controller owns the buffer, and the power port answers the energy
         // capability with that buffer, as upstream's passive port does. A custom handler rather
         // than `block_energy` because the amount is a u64 in the controller, the direction is
@@ -623,24 +640,50 @@ impl Hooks for Mod {
         // The controller also answers the energy capability as a receive face, as upstream
         // exposes the reactor's buffer on every part: another machine's port can push FE in.
         let controller_block = r.block_key(CONTROLLER);
+        let reinforced_controller_block = r.block_key(R_CONTROLLER);
         let controller = r
             .block_entity_type(CONTROLLER)
             .blocks(&[CONTROLLER])
+            .build();
+        let reinforced_controller = r
+            .block_entity_type(R_CONTROLLER)
+            .blocks(&[R_CONTROLLER])
             .build();
         let port_kind = r
             .block_entity_type(ACCESS_PORT)
             .blocks(&[ACCESS_PORT])
             .build();
+        let reinforced_port_kind = r
+            .block_entity_type(R_ACCESS_PORT)
+            .blocks(&[R_ACCESS_PORT])
+            .build();
         let tap_kind = r.block_entity_type(POWER_TAP).blocks(&[POWER_TAP]).build();
+        let reinforced_tap_kind = r
+            .block_entity_type(R_POWER_TAP)
+            .blocks(&[R_POWER_TAP])
+            .build();
         r.block_entity_part(&controller, ControllerPart)
+            .expect("a block entity type this mod declares takes its own part");
+        r.block_entity_part(&reinforced_controller, ControllerPart)
             .expect("a block entity type this mod declares takes its own part");
         r.block_entity_part(&port_kind, PortPart)
             .expect("a block entity type this mod declares takes its own part");
+        r.block_entity_part(&reinforced_port_kind, PortPart)
+            .expect("a block entity type this mod declares takes its own part");
         r.block_entity_part(&tap_kind, TapPart)
+            .expect("a block entity type this mod declares takes its own part");
+        r.block_entity_part(&reinforced_tap_kind, TapPart)
             .expect("a block entity type this mod declares takes its own part");
         r.block_capability(&ENERGY, &controller_block, |_host, at, _state, entity| {
             entity.map(|_| Box::new(ReactorInput { at }) as Box<dyn EnergyHandler>)
         });
+        r.block_capability(
+            &ENERGY,
+            &reinforced_controller_block,
+            |_host, at, _state, entity| {
+                entity.map(|_| Box::new(ReactorInput { at }) as Box<dyn EnergyHandler>)
+            },
+        );
     }
 
     /// `/bigreactors status <pos>`: a read-only view of a reactor, for players and the harness
@@ -713,7 +756,7 @@ impl Hooks for Mod {
             return Flow::Continue;
         };
         let message = match block.as_str() {
-            CONTROLLER => match read_scan(host, level, pos) {
+            CONTROLLER | R_CONTROLLER => match read_scan(host, level, pos) {
                 Ok(formed) => {
                     // Every controller of a machine is the same control surface:
                     // the state lives in the master, so a click on a second
@@ -862,7 +905,10 @@ fn push_queued_taps(host: &mut dyn ServerHost, level: LevelRef) {
             later.push((tap_level, pos));
             continue;
         }
-        if block_at(host, level, pos).as_deref() == Some(POWER_TAP) {
+        if matches!(
+            block_at(host, level, pos).as_deref(),
+            Some(POWER_TAP) | Some(R_POWER_TAP)
+        ) {
             push_out(host, level, pos);
         }
     }
@@ -1393,10 +1439,17 @@ fn scan(
     level: LevelRef,
     origin: [i32; 3],
 ) -> Result<Scanned<Formed>, String> {
-    let shape = check_shape(
-        |pos| part_at(host, level, pos),
+    // The variant is the origin block's: upstream refuses a shell holding the
+    // other variant's parts (`isPartCompatible`), and the part reader below
+    // enforces it cell by cell, so a mixed shell reads as a hole.
+    let variant = block_at(host, level, origin)
+        .and_then(|name| variant_of(&name))
+        .unwrap_or(ReactorVariant::Basic);
+    let shape = check_shape_variant(
+        |pos| part_at_variant(host, level, pos, variant),
         |pos| moderator_at(host, level, pos),
         origin,
+        variant,
     )
     .map_err(|error| error.to_string())?;
     let size = [
@@ -1404,12 +1457,13 @@ fn scan(
         (shape.max[1] - shape.min[1] + 1) as u32,
         (shape.max[2] - shape.min[2] + 1) as u32,
     ];
-    let design = Design::try_new_moderated(
+    let design = Design::try_new_variant(
         size,
         shape.parts,
         shape.fuel_rods,
         shape.control_rods,
         shape.moderation,
+        shape.variant,
     )
     .map_err(|error| error.to_string())?;
     let (min, max) = (shape.min, shape.max);
@@ -1419,21 +1473,52 @@ fn scan(
     Ok((Formed { design, shape }, min, max, controllers))
 }
 
-/// The part a block id is, if it is one of the reactor's.
+/// The part a block id is, if it is one of the reactor's (either variant).
 fn part_of(name: &str) -> Option<Part> {
     Some(match name {
-        CASING => Part::Casing,
-        CONTROLLER => Part::Controller,
-        FUEL_ROD => Part::FuelRod,
-        CONTROL_ROD => Part::ControlRod,
-        ACCESS_PORT => Part::AccessPort,
-        POWER_TAP => Part::PowerTap,
+        CASING | R_CASING => Part::Casing,
+        CONTROLLER | R_CONTROLLER => Part::Controller,
+        FUEL_ROD | R_FUEL_ROD => Part::FuelRod,
+        CONTROL_ROD | R_CONTROL_ROD => Part::ControlRod,
+        ACCESS_PORT | R_ACCESS_PORT => Part::AccessPort,
+        POWER_TAP | R_POWER_TAP => Part::PowerTap,
         _ => return None,
     })
 }
 
+/// The variant a reactor block id belongs to, if it is a reactor part.
+fn variant_of(name: &str) -> Option<ReactorVariant> {
+    Some(match name {
+        CASING | CONTROLLER | FUEL_ROD | CONTROL_ROD | ACCESS_PORT | POWER_TAP => {
+            ReactorVariant::Basic
+        }
+        R_CASING | R_CONTROLLER | R_FUEL_ROD | R_CONTROL_ROD | R_ACCESS_PORT | R_POWER_TAP => {
+            ReactorVariant::Reinforced
+        }
+        _ => return None,
+    })
+}
+
+/// The part a block id is *of the given variant*: upstream's
+/// `isPartCompatible` refuses the other variant's parts, so a basic casing
+/// inside a reinforced shell is not a part of that machine.
+fn part_of_variant(name: &str, variant: ReactorVariant) -> Option<Part> {
+    (variant_of(name) == Some(variant))
+        .then(|| part_of(name))
+        .flatten()
+}
+
 fn part_at(host: &dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> Option<Part> {
     part_of(&block_at(host, level, pos)?)
+}
+
+fn part_at_variant(
+    host: &dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    variant: ReactorVariant,
+) -> Option<Part> {
+    part_of_variant(&block_at(host, level, pos)?, variant)
 }
 
 /// The solid moderator a block id is, if it is one of the registered vanilla
@@ -1584,7 +1669,9 @@ fn fill_taps(host: &mut dyn ServerHost, level: LevelRef, formed: &Formed, reacto
         };
         let data = entity.data(host).unwrap_or_default();
         let stored = read_int(&data, "energy").max(0);
-        let room = TAP_CAPACITY.saturating_sub(stored);
+        // The tap's buffer is one tick of its variant's extraction rate
+        // (basic 50,000; reinforced 50,000,000).
+        let room = formed.design.max_extraction_rate().saturating_sub(stored);
         let moved = f64::from(room).min(reactor.energy).max(0.0);
         if moved < 1.0 {
             continue;
@@ -1621,7 +1708,12 @@ fn push_out(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) {
             continue;
         };
         let room = target.capacity(host).saturating_sub(target.amount(host));
-        let amount = available.min(room).min(TAP_CAPACITY.unsigned_abs());
+        let tap_limit = if block_at(host, level, pos).as_deref() == Some(R_POWER_TAP) {
+            R_TAP_CAPACITY
+        } else {
+            TAP_CAPACITY
+        };
+        let amount = available.min(room).min(tap_limit.unsigned_abs());
         if amount == 0 {
             continue;
         }
@@ -1673,7 +1765,7 @@ fn set_insertion_text(host: &mut dyn ServerHost, pos: [i32; 3], percent: i32) ->
         return format!("No reactor block at {}, {}, {}.", pos[0], pos[1], pos[2]);
     };
     match block_at(host, level, pos).as_deref() {
-        Some(CONTROLLER) => {}
+        Some(CONTROLLER) | Some(R_CONTROLLER) => {}
         Some(_) => {
             return format!(
                 "No reactor controller at {}, {}, {}.",
@@ -1737,7 +1829,7 @@ fn status_text(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
     // [`take_scan_peak`]): a harness field, read exactly once per status command.
     let scans = take_scan_peak();
     match block.as_str() {
-        CONTROLLER => {
+        CONTROLLER | R_CONTROLLER => {
             let reactor = reactor_state(&data);
             match read_scan(host, level, pos) {
                 Ok(formed) => {
@@ -1751,7 +1843,7 @@ fn status_text(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
                         .unwrap_or_else(|| data.clone());
                     let reactor = reactor_state(&master_data);
                     format!(
-                        "Reactor at {},{},{}: formed {}x{}x{}, {} fuel rods, {} control rods, {}/{} FE, fuel {}, waste {}, heat {:.1}, fuel heat {:.1}, insertion {}%, moderators {}, active {}, t={}, scans={}",
+                        "Reactor at {},{},{}: formed {}x{}x{}, {} fuel rods, {} control rods, {}/{} FE, fuel {}, waste {}, heat {:.1}, fuel heat {:.1}, insertion {}%, moderators {}, active {}, t={}, scans={}, variant {}",
                         pos[0],
                         pos[1],
                         pos[2],
@@ -1770,7 +1862,11 @@ fn status_text(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
                         formed.shape.moderator_cells,
                         reactor.active,
                         time,
-                        scans
+                        scans,
+                        match formed.design.variant {
+                            ReactorVariant::Basic => "basic",
+                            ReactorVariant::Reinforced => "reinforced",
+                        }
                     )
                 }
                 Err(reason) => format!(
@@ -1786,16 +1882,20 @@ fn status_text(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
                 ),
             }
         }
-        POWER_TAP => format!(
+        POWER_TAP | R_POWER_TAP => format!(
             "Power Tap at {},{},{}: {}/{} FE, t={}",
             pos[0],
             pos[1],
             pos[2],
             read_int(&data, "energy"),
-            TAP_CAPACITY,
+            if block.as_str() == R_POWER_TAP {
+                R_TAP_CAPACITY
+            } else {
+                TAP_CAPACITY
+            },
             time
         ),
-        ACCESS_PORT => format!(
+        ACCESS_PORT | R_ACCESS_PORT => format!(
             "Access Port at {},{},{}: {}, t={}",
             pos[0],
             pos[1],
@@ -1976,6 +2076,40 @@ mod tests {
             None,
             "the glass is not carried in slice 1"
         );
+    }
+
+    #[test]
+    fn the_reinforced_blocks_are_the_same_parts_of_the_other_variant() {
+        // Content.java registers the reinforced set with the same part types;
+        // upstream's isPartCompatible refuses a shell mixing the variants.
+        for (basic, reinforced, part) in [
+            (CASING, R_CASING, Part::Casing),
+            (CONTROLLER, R_CONTROLLER, Part::Controller),
+            (FUEL_ROD, R_FUEL_ROD, Part::FuelRod),
+            (CONTROL_ROD, R_CONTROL_ROD, Part::ControlRod),
+            (ACCESS_PORT, R_ACCESS_PORT, Part::AccessPort),
+            (POWER_TAP, R_POWER_TAP, Part::PowerTap),
+        ] {
+            assert_eq!(part_of(reinforced), Some(part));
+            assert_eq!(variant_of(basic), Some(ReactorVariant::Basic));
+            assert_eq!(variant_of(reinforced), Some(ReactorVariant::Reinforced));
+            assert_eq!(
+                part_of_variant(basic, ReactorVariant::Reinforced),
+                None,
+                "a basic part is not a part of a reinforced machine"
+            );
+            assert_eq!(
+                part_of_variant(reinforced, ReactorVariant::Basic),
+                None,
+                "a reinforced part is not a part of a basic machine"
+            );
+            assert_eq!(
+                part_of_variant(reinforced, ReactorVariant::Reinforced),
+                Some(part)
+            );
+        }
+        assert_eq!(R_TAP_CAPACITY, 50_000_000);
+        assert_eq!(variant_of("minecraft:iron_block"), None);
     }
 
     #[test]

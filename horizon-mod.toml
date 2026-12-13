@@ -1,7 +1,7 @@
 id = "bigreactors"
 name = "Extreme Reactors"
-version = "0.2.9"
-description = """A port of Extreme Reactors for Horizon: the book's first reactor and the energizer.
+version = "0.2.10"
+description = """A port of Extreme Reactors for Horizon: the book's first reactor (basic and reinforced variants) and the energizer.
 A 3x3x3 basic reactor of casing, one fuel rod under a control rod, a controller, a solid access
 port and an active FE power tap forms from the blocks themselves and runs the jar's own passive
 simulation: 126.8 FE/t at steady state, ~0.028 mB of fuel a tick, the housing at ~410 degrees, and
@@ -15,8 +15,11 @@ scaling radiation and fuel use by (100 - insertion) / 100). Solid moderators are
 cell in the shape scan: a registered vanilla storage block (iron, gold, diamond, emerald, copper,
 netherite, ice, glass) inside the reactor contributes its upstream absorption, heat efficiency,
 moderation and heat conductivity, so a 5x3x5 with one rod and an iron-filled interior steadies near
-296 FE/t where the same reactor air-only makes about 148 FE/t. The turbine, reprocessor, fluidizer,
-fluids, ores, the reinforced variant, waste ejection and the GUIs are not ported yet."""
+296 FE/t where the same reactor air-only makes about 148 FE/t. The reinforced variant carries its six
+blocks (30,000 FE per part at generation efficiency 1.0 and a 50,000,000 FE/t extraction rate, at most
+32x48x32 from the config defaults): a reinforced 3x3x3 steadies at about 158.5 FE/t with an 810,000 FE
+buffer, where the basic 3x3x3 steadies at 126.8 FE/t with 216,000 FE. The turbine, reprocessor, fluidizer,
+fluids, ores, waste ejection and the GUIs are not ported yet."""
 authors = ["ZeroNoRyouki", "AdLf0208"]
 # A native mod: Rust in src/, compiled by the launcher against the game build [native] pins,
 # beside the data/ and assets/ of the same package. The id is the resource namespace and the

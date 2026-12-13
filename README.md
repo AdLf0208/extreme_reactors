@@ -14,10 +14,10 @@ One flat **`.hmod`** (`bigreactors.hmod`), the SDK format of 2026-11-18: content
 code in one package, so nothing else has to be installed.
 
 ```text
-horizon-mod.toml     the only manifest: id, version 0.2.9, api 0.2, the [native] pins
+horizon-mod.toml     the only manifest: id, version 0.2.10, api 0.2, the [native] pins
 Cargo.toml           one crate; the only dependency is horizon-mod-api from .horizon/sdk/
 src/lib.rs           the one #[mod_api::horizon_mod] impl Hooks (glue and Parts)
-src/runtime.rs       the pure reactor and energizer logic, 73 tests
+src/runtime.rs       the pure reactor and energizer logic, 77 tests
 assets/bigreactors/  carried blockstates, models, textures, item definitions and lang
 data/bigreactors/    carried block/item declarations, loot, recipes, a creative tab
 data/c/              the c:ingots/yellorium and c:ingots/graphite item tags
@@ -64,8 +64,13 @@ LICENSE, LICENSE-NOTICE.md, icon.png
   with the upstream constants for its tag — absorption, heat efficiency, moderation and heat
   conductivity. A 5x3x5 with one rod and an iron-filled interior steadies near 296 FE/t where
   the same reactor air-only makes about 146 FE/t; status counts the moderator cells.
-- Carried content: the ten blocks with their own models and textures, yellorium
-  and graphite ingots, nine block recipes, graphite smelting/blasting from
+- **The reinforced variant**: the same six-part reactor from `reinforced_reactor*`
+  blocks — 30,000 FE per part at generation efficiency 1.0, a 50,000,000 FE/t tap,
+  at most 32x48x32 (the config defaults). A reinforced 3×3×3 at 4,000 mB holds
+  810,000 FE and steadies at about 158.5 FE/t; a mixed basic/reinforced shell does
+  not form. Status prints `variant basic|reinforced`.
+- Carried content: the sixteen blocks with their own models and textures, yellorium
+  and graphite ingots, eleven block recipes, graphite smelting/blasting from
   coal/charcoal, loot tables, the vanilla `minecraft:mineable/pickaxe` and
   `minecraft:needs_stone_tool` tags, a creative tab and English names.
 
@@ -76,8 +81,9 @@ until then).
 
 ## What does not (see `notes.md` for the full gap list)
 
-- The **turbine**, **reprocessor** and **fluidizer** multiblocks; the
-  **reinforced** variant; **fluids** (coolants, steam, active cooling);
+- The **turbine**, **reprocessor** and **fluidizer** multiblocks; the reinforced
+  variant's glass, fluid ports, passive tap and port recipes (steel-gated);
+  **fluids** (coolants, steam, active cooling);
   **ores/worldgen**; the energizer's charging and computer ports, and its cell
   recipe (it needs the ore chain's crystals).
 - **Per-assembly insertion values** (one insertion for the whole reactor, as

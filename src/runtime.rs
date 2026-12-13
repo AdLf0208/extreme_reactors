@@ -88,6 +88,67 @@ pub const BASIC_GENERATION_EFFICIENCY: f64 = 0.8;
 pub const BASIC_PART_ENERGY_CAPACITY: i32 = 10_000;
 /// The basic variant's maximum extraction rate (the power tap's throughput).
 pub const BASIC_MAX_EXTRACTION_RATE: i32 = 50_000;
+/// The reinforced variant's energy generation efficiency
+/// (`ReactorVariant.Reinforced`, upstream `ReactorVariant.java:44-57`).
+pub const REINFORCED_GENERATION_EFFICIENCY: f64 = 1.0;
+/// The reinforced variant's buffer per part (same upstream line).
+pub const REINFORCED_PART_ENERGY_CAPACITY: i32 = 30_000;
+/// The reinforced variant's maximum extraction rate (same upstream line).
+pub const REINFORCED_MAX_EXTRACTION_RATE: i32 = 50_000_000;
+
+/// A reactor variant (`ReactorVariant`): which block set the shell is made
+/// of, and the numbers that set fixes.
+///
+/// Basic is `Builder.create(5)` — at most 5 blocks on a side after the
+/// config `min` below. Reinforced is `Builder.create(1000)` ("using 1000
+/// here so the config values will win"), so its maxima are the config
+/// defaults gated at slice start: `maxReactorSize` 32 and
+/// `maxReactorHeight` 48 (`config/Reactor.java:39,46`), i.e. 32×48×32.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReactorVariant {
+    Basic,
+    Reinforced,
+}
+
+impl ReactorVariant {
+    /// Buffer FE per part (`getPartEnergyCapacity`).
+    #[must_use]
+    pub fn part_energy_capacity(self) -> i32 {
+        match self {
+            Self::Basic => BASIC_PART_ENERGY_CAPACITY,
+            Self::Reinforced => REINFORCED_PART_ENERGY_CAPACITY,
+        }
+    }
+
+    /// Fraction of passive heat turned into FE (`getEnergyGenerationEfficiency`);
+    /// it also scales the buffer capacity (`MultiblockReactor.java:834-838`).
+    #[must_use]
+    pub fn generation_efficiency(self) -> f64 {
+        match self {
+            Self::Basic => BASIC_GENERATION_EFFICIENCY,
+            Self::Reinforced => REINFORCED_GENERATION_EFFICIENCY,
+        }
+    }
+
+    /// FE per tick the power tap may extract (`getMaxEnergyExtractionRate`).
+    #[must_use]
+    pub fn max_extraction_rate(self) -> i32 {
+        match self {
+            Self::Basic => BASIC_MAX_EXTRACTION_RATE,
+            Self::Reinforced => REINFORCED_MAX_EXTRACTION_RATE,
+        }
+    }
+
+    /// Maximum outer size per axis `[x, y, z]`: `min(config, Builder max)`
+    /// (`getMaximumXSize/YSize/ZSize`, `ReactorVariant.java:83-95`).
+    #[must_use]
+    pub fn max_sizes(self) -> [i32; 3] {
+        match self {
+            Self::Basic => [5, 5, 5],
+            Self::Reinforced => [32, 48, 32],
+        }
+    }
+}
 /// Fuel per fuel rod, in mB (4 ingots).
 pub const FUEL_CAPACITY_PER_FUEL_ROD: i32 = 4_000;
 /// One fuel item is this many mB (`STANDARD_SOLID_REACTANT_AMOUNT`).
@@ -177,6 +238,9 @@ pub struct Design {
     /// The moderator cells the radiation crosses, per horizontal direction,
     /// and the fuel-to-reactor coefficient they imply.
     pub moderation: Moderation,
+    /// Which block set (and which part capacity / efficiency / extraction)
+    /// this reactor's shell is made of.
+    pub variant: ReactorVariant,
     reactor_to_coolant: f64,
     heat_loss: f64,
 }
@@ -204,7 +268,7 @@ impl Design {
     }
 
     /// Like [`Self::try_new`], with the crossed moderator cells and the
-    /// fuel-to-reactor coefficient the shape scan measured.
+    /// fuel-to-reactor coefficient the shape scan measured. The basic variant.
     ///
     /// # Errors
     /// `NoControlRods` / `NoFuelRods` when the shape cannot react at all.
@@ -214,6 +278,30 @@ impl Design {
         fuel_rods: u32,
         control_rods: u32,
         moderation: Moderation,
+    ) -> Result<Self, DesignError> {
+        Self::try_new_variant(
+            size,
+            parts,
+            fuel_rods,
+            control_rods,
+            moderation,
+            ReactorVariant::Basic,
+        )
+    }
+
+    /// Like [`Self::try_new_moderated`], for the given variant: its part
+    /// capacity, generation efficiency and extraction rate (upstream
+    /// `ReactorVariant`) instead of the basic constants.
+    ///
+    /// # Errors
+    /// `NoControlRods` / `NoFuelRods` when the shape cannot react at all.
+    pub fn try_new_variant(
+        size: [u32; 3],
+        parts: u32,
+        fuel_rods: u32,
+        control_rods: u32,
+        moderation: Moderation,
+        variant: ReactorVariant,
     ) -> Result<Self, DesignError> {
         if control_rods == 0 {
             return Err(DesignError::NoControlRods);
@@ -235,6 +323,7 @@ impl Design {
             control_rods,
             interior_volume: x * y * z,
             moderation,
+            variant,
             reactor_to_coolant,
             heat_loss,
         })
@@ -243,10 +332,17 @@ impl Design {
     /// Upstream: `partEnergyCapacity × partsCount × (powerMultiplier × efficiency)`.
     #[must_use]
     pub fn energy_capacity(&self) -> i32 {
-        let raw = f64::from(BASIC_PART_ENERGY_CAPACITY)
+        let raw = f64::from(self.variant.part_energy_capacity())
             * f64::from(self.parts)
-            * BASIC_GENERATION_EFFICIENCY;
+            * self.variant.generation_efficiency();
         raw as i32
+    }
+
+    /// Upstream: the variant's `getMaxEnergyExtractionRate` (the power tap's
+    /// throughput), `50_000_000` for reinforced.
+    #[must_use]
+    pub fn max_extraction_rate(&self) -> i32 {
+        self.variant.max_extraction_rate()
     }
 
     /// Upstream: 4 ingots per fuel rod.
@@ -453,7 +549,8 @@ impl Reactor {
             return;
         }
         let energy = difference * design.reactor_to_coolant * PASSIVE_COOLING_TRANSFER_EFFICIENCY;
-        let generated = energy * PASSIVE_COOLING_POWER_EFFICIENCY * BASIC_GENERATION_EFFICIENCY;
+        let generated =
+            energy * PASSIVE_COOLING_POWER_EFFICIENCY * design.variant.generation_efficiency();
         let capacity = f64::from(design.energy_capacity());
         self.energy = (self.energy + generated).min(capacity);
         out.energy_generated = generated;
@@ -507,6 +604,9 @@ pub struct Shape {
     /// The crossed moderator sequence per direction (tightest rod first) and
     /// the adjacent-cell conductivity sum over every rod.
     pub moderation: Moderation,
+    /// The variant whose blocks the shell is made of (upstream
+    /// `isPartCompatible` refuses the other variant's parts).
+    pub variant: ReactorVariant,
 }
 
 impl Shape {
@@ -552,7 +652,9 @@ impl std::fmt::Display for ShapeError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(match self {
             ShapeError::TooFewParts => "too few parts",
-            ShapeError::NotABox => "a basic reactor must be 3 to 5 blocks on each side",
+            ShapeError::NotABox => {
+                "a reactor must be 3 blocks or more on each side, within its variant's maximum"
+            }
             ShapeError::HoleInTheShell => "the shell has a hole in it",
             ShapeError::InsideIsNotEmpty => {
                 "the inside must be air, fuel rods, control rods or moderator blocks"
@@ -571,16 +673,16 @@ impl std::fmt::Display for ShapeError {
 
 impl std::error::Error for ShapeError {}
 
-/// Cells a flood fill may walk before it calls a shape absurd.
+/// Cells a flood fill may walk before it calls a shape absurd. The basic
+/// bound is the historical 1024; a reinforced box can hold at most
+/// 32×48×32 parts, so its walk may reach that volume.
 const MAX_SHAPE_CELLS: usize = 1024;
-/// The most a reactor's side may be (basic variant, `ReactorVariant.Basic`).
-const MAX_SIDE: i32 = 5;
 /// The least (`minParts`, a 3×3×3 box).
 const MIN_SIDE: i32 = 3;
 
 /// Upstream's `isMachineWhole` over a block reader: a flood fill from the
 /// controller, then one box, a closed shell, control rods on one face and a
-/// fuel-rod column under every one of them.
+/// fuel-rod column under every one of them. The basic variant.
 ///
 /// # Errors
 /// The first check that fails, as `ShapeError`.
@@ -589,6 +691,30 @@ pub fn check_shape(
     moderator_at: impl Fn([i32; 3]) -> Option<Moderator>,
     origin: [i32; 3],
 ) -> Result<Shape, ShapeError> {
+    check_shape_variant(at, moderator_at, origin, ReactorVariant::Basic)
+}
+
+/// Like [`check_shape`], for the given variant: the per-axis maxima are the
+/// variant's (`ReactorVariant::max_sizes`, config defaults applied), and the
+/// flood-fill cell cap grows with the box the variant allows. The glue's
+/// block reader already refuses the other variant's blocks (upstream
+/// `isPartCompatible`), so a mixed shell reads as a hole here.
+///
+/// # Errors
+/// The first check that fails, as `ShapeError`.
+pub fn check_shape_variant(
+    at: impl Fn([i32; 3]) -> Option<Part>,
+    moderator_at: impl Fn([i32; 3]) -> Option<Moderator>,
+    origin: [i32; 3],
+    variant: ReactorVariant,
+) -> Result<Shape, ShapeError> {
+    let max_side = variant.max_sizes();
+    let max_cells = MAX_SHAPE_CELLS.max(
+        max_side
+            .iter()
+            .map(|side| usize::try_from(*side).unwrap_or(usize::MAX))
+            .product(),
+    );
     let mut cells: Vec<[i32; 3]> = vec![origin];
     let mut seen: std::collections::HashSet<[i32; 3]> = std::collections::HashSet::from([origin]);
     let mut min = origin;
@@ -609,13 +735,13 @@ pub fn check_shape(
             for axis in 0..3 {
                 min[axis] = min[axis].min(next[axis]);
                 max[axis] = max[axis].max(next[axis]);
-                if max[axis] - min[axis] + 1 > MAX_SIDE {
+                if max[axis] - min[axis] + 1 > max_side[axis] {
                     return Err(ShapeError::NotABox);
                 }
             }
             seen.insert(next);
             cells.push(next);
-            if cells.len() > MAX_SHAPE_CELLS {
+            if cells.len() > max_cells {
                 return Err(ShapeError::TooFewParts);
             }
         }
@@ -630,7 +756,8 @@ pub fn check_shape(
     ];
     if size
         .iter()
-        .any(|length| !(MIN_SIDE..=MAX_SIDE).contains(length))
+        .zip(max_side.iter())
+        .any(|(length, limit)| !(MIN_SIDE..=*limit).contains(length))
     {
         return Err(ShapeError::NotABox);
     }
@@ -781,6 +908,7 @@ pub fn check_shape(
         controllers,
         moderator_cells,
         moderation,
+        variant,
     })
 }
 
@@ -1405,6 +1533,123 @@ mod tests {
         assert_eq!((reactor.energy as i32), 0);
         assert_eq!(design.energy_capacity(), 216_000);
         assert_eq!(design.fuel_capacity(), 4_000);
+    }
+
+    #[test]
+    fn the_reinforced_variant_constants_match_the_jar() {
+        // ReactorVariant.java:44-57 (Reinforced) vs :33-42 (Basic), with the
+        // config defaults gated first: maxReactorSize 32, maxReactorHeight 48
+        // (config/Reactor.java:39,46), so Reinforced's Builder.create(1000)
+        // resolves to min(32,1000) x min(48,1000) x min(32,1000).
+        assert_eq!(ReactorVariant::Basic.part_energy_capacity(), 10_000);
+        assert_eq!(ReactorVariant::Basic.generation_efficiency(), 0.8);
+        assert_eq!(ReactorVariant::Basic.max_extraction_rate(), 50_000);
+        assert_eq!(ReactorVariant::Basic.max_sizes(), [5, 5, 5]);
+        assert_eq!(ReactorVariant::Reinforced.part_energy_capacity(), 30_000);
+        assert_eq!(ReactorVariant::Reinforced.generation_efficiency(), 1.0);
+        assert_eq!(ReactorVariant::Reinforced.max_extraction_rate(), 50_000_000);
+        assert_eq!(ReactorVariant::Reinforced.max_sizes(), [32, 48, 32]);
+        assert_eq!(
+            REINFORCED_PART_ENERGY_CAPACITY,
+            ReactorVariant::Reinforced.part_energy_capacity()
+        );
+        assert_eq!(
+            REINFORCED_GENERATION_EFFICIENCY,
+            ReactorVariant::Reinforced.generation_efficiency()
+        );
+        assert_eq!(
+            REINFORCED_MAX_EXTRACTION_RATE,
+            ReactorVariant::Reinforced.max_extraction_rate()
+        );
+    }
+
+    #[test]
+    fn reinforced_3x3x3_at_4000mb_predicts_the_steady_rate_and_burn() {
+        // Independent transcription (predict-reinforced.py, computed before
+        // this code): sanity leg reproduces the basic 126.796188 FE/t; the
+        // reinforced leg (efficiency 1.0 in generateEnergy, heat trajectory
+        // unchanged because the transferred energy is subtracted in full)
+        // gives 158.495235 FE/t over ticks 301-400, fuel 3989 / waste 11,
+        // heats 426.3003 / 2084.8012, capacity 30000 x 27 x 1.0 = 810000.
+        let design = Design::try_new_variant(
+            [3, 3, 3],
+            27,
+            1,
+            1,
+            Moderation::air([1, 1, 1, 1], 1),
+            ReactorVariant::Reinforced,
+        )
+        .expect("the reinforced book reactor forms");
+        assert_eq!(design.variant, ReactorVariant::Reinforced);
+        assert_eq!(design.energy_capacity(), 810_000);
+        assert_eq!(design.fuel_capacity(), 4_000);
+        let mut reactor = Reactor::new();
+        reactor.insert_ingots(&design, 4);
+        reactor.toggle();
+        run(&mut reactor, &design, 300);
+        let before = reactor.energy;
+        run(&mut reactor, &design, 100);
+        let average = (reactor.energy - before) / 100.0;
+        assert!(
+            (average - 158.495_235).abs() < 0.05,
+            "reinforced steady rate {average} FE/t, predicted 158.495235"
+        );
+        assert_eq!(
+            (reactor.fuel, reactor.waste),
+            (3_989, 11),
+            "reinforced burn after 400 ticks (efficiency does not change fuel use)"
+        );
+        assert!(
+            (reactor.reactor_heat - 426.3003).abs() < 0.05,
+            "reactor heat {}, predicted 426.3003",
+            reactor.reactor_heat
+        );
+        assert!(
+            (reactor.fuel_heat - 2084.8012).abs() < 0.05,
+            "fuel heat {}, predicted 2084.8012",
+            reactor.fuel_heat
+        );
+    }
+
+    #[test]
+    fn a_six_wide_shell_forms_only_as_reinforced() {
+        // 6x3x3: interior is the x=1..4,y=1,z=1 line; one fuel rod under the
+        // top-face control rod, the rest air. Basic caps at 5 (Builder.create(5));
+        // Reinforced caps at the config defaults 32/48/32.
+        let mut cells = Cells::new();
+        for x in 0..=5 {
+            for y in 0..=2 {
+                for z in 0..=2 {
+                    let shell = x == 0 || x == 5 || y == 0 || y == 2 || z == 0 || z == 2;
+                    if shell {
+                        cells.insert([x, y, z], Part::Casing);
+                    }
+                }
+            }
+        }
+        cells.insert([0, 1, 1], Part::Controller);
+        cells.insert([1, 1, 1], Part::FuelRod);
+        cells.insert([1, 2, 1], Part::ControlRod);
+        assert_eq!(
+            check_shape_variant(
+                |pos: [i32; 3]| cells.get(&pos).copied(),
+                |_| None,
+                [0, 1, 1],
+                ReactorVariant::Basic
+            ),
+            Err(ShapeError::NotABox),
+            "basic rejects a 6-wide shell during the walk"
+        );
+        let shape = check_shape_variant(
+            |pos: [i32; 3]| cells.get(&pos).copied(),
+            |_| None,
+            [0, 1, 1],
+            ReactorVariant::Reinforced,
+        )
+        .expect("reinforced accepts a 6-wide shell (config max 32)");
+        assert_eq!(shape.variant, ReactorVariant::Reinforced);
+        assert_eq!(shape.parts, 51, "50 shell blocks and the fuel rod");
+        assert_eq!((shape.fuel_rods, shape.control_rods), (1, 1));
     }
 
     #[test]

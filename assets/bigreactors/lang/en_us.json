@@ -12,5 +12,11 @@
   "item.bigreactors.yellorium_ingot": "Yellorium Ingot",
   "item.bigreactors.graphite_ingot": "Graphite Bar",
   "item.bigreactors.energizerpowerport_fe": "Energizer FE Power Port",
-  "itemGroup.bigreactors": "Extreme Reactors"
+  "itemGroup.bigreactors": "Extreme Reactors",
+  "block.bigreactors.reinforced_reactorcasing": "Reactor Casing (Reinforced)",
+  "block.bigreactors.reinforced_reactorcontroller": "Reactor Controller (Reinforced)",
+  "block.bigreactors.reinforced_reactorfuelrod": "Reactor Fuel Rod (Reinforced)",
+  "block.bigreactors.reinforced_reactorcontrolrod": "Reactor Control Rod (Reinforced)",
+  "block.bigreactors.reinforced_reactorsolidaccessport": "Reactor Solid Access Port (Reinforced)",
+  "block.bigreactors.reinforced_reactorpowertapfe_active": "Reactor Active Forge Energy Power Tap (Reinforced)"
 }

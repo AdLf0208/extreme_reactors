@@ -276,6 +276,40 @@ def main():
         "bigreactors:energizerpowerport_fe", 1, "minecraft:redstone_block",
     )
 
+    # --- the reinforced variant's two carried (steel-free) recipes ----------
+    check(
+        "reinforced reactor controller: 4 reinforced casings + comparator + 2 yellorium + diamond block + redstone",
+        [
+            ("bigreactors:reinforced_reactorcasing", 4),
+            ("minecraft:comparator", 1),
+            ("bigreactors:yellorium_ingot", 2),
+            ("minecraft:diamond_block", 1),
+            ("minecraft:redstone", 1),
+        ],
+        [
+            ("bigreactors:reinforced_reactorcasing", every(100, 102, 106, 108)),
+            ("minecraft:comparator", every(101)),
+            ("bigreactors:yellorium_ingot", every(103, 105)),
+            ("minecraft:diamond_block", every(104)),
+            ("minecraft:redstone", every(107)),
+        ],
+        "bigreactors:reinforced_reactorcontroller", 1, "bigreactors:reinforced_reactorcasing",
+    )
+    check(
+        "reinforced reactor active tap: 4 reinforced casings + 4 redstone blocks + redstone",
+        [
+            ("bigreactors:reinforced_reactorcasing", 4),
+            ("minecraft:redstone_block", 4),
+            ("minecraft:redstone", 1),
+        ],
+        [
+            ("bigreactors:reinforced_reactorcasing", every(100, 102, 106, 108)),
+            ("minecraft:redstone_block", every(101, 103, 105, 107)),
+            ("minecraft:redstone", every(104)),
+        ],
+        "bigreactors:reinforced_reactorpowertapfe_active", 1, "bigreactors:reinforced_reactorcasing",
+    )
+
     # --- controls: a wrong ingredient leaves the result empty -------------
     empty_control(
         "energizer casing with a stick where the gold block goes",
@@ -302,7 +336,7 @@ def main():
         for failure in failures:
             print(f"FAIL: {failure}", file=sys.stderr)
         raise SystemExit(1)
-    print("recipe PASS: all nine carried shaped recipes craft with their declared id and count, "
+    print("recipe PASS: all eleven carried shaped recipes craft with their declared id and count, "
           "their ingredients are consumed, and both wrong-ingredient controls leave the result empty")
 
 

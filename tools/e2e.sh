@@ -59,6 +59,13 @@
 #     The delivered 0.2.8 package refuses the iron interior outright
 #     (InsideIsNotEmpty) and fails the moderator assertion;
 #     SELFTEST=moderators flips the iron window to the air rate.
+#  M  reinforced variant (0.2.10): a reinforced 3x3x3 at 4,000 mB — capacity
+#     30,000 x 27 x 1.0 = 810,000 FE parsed from status, steady rate/burn/heats
+#     at the unit-test-predicted reinforced values (~158.5 FE/t, heats
+#     426.3/2084.8, same burn as basic), variant field reinforced. The basic
+#     3x3x3 in the same run still reproduces 126.8 FE/t (phases D/J/K). The
+#     delivered 0.2.9 package fails here: its reinforced block ids are unknown.
+#     SELFTEST=reinforced flips the rate window to the basic band.
 #
 # SELFTEST=1 flips the reactor's trajectory assertion; NEGATIVE=1 flips the
 # energizer's capacity assertion; PEAK_NEGATIVE=1 expects one fresh scan past the
@@ -344,7 +351,7 @@ arena
 # is how the red proof against the delivered 0.2.4 package was taken, and how a single
 # phase is re-run while fixing it. A normal leg runs every phase.
 want() {
-    case " ${PHASES:-G H I J K L} " in
+    case " ${PHASES:-G H I J K L M} " in
         *" $1 "*) return 0 ;;
         *) return 1 ;;
     esac
@@ -359,6 +366,8 @@ echo "== A: content - every carried block and item =="
 BLOCKS=(
     basic_reactorcasing basic_reactorcontroller basic_reactorfuelrod
     basic_reactorcontrolrod basic_reactorsolidaccessport basic_reactorpowertapfe_active
+    reinforced_reactorcasing reinforced_reactorcontroller reinforced_reactorfuelrod
+    reinforced_reactorcontrolrod reinforced_reactorsolidaccessport reinforced_reactorpowertapfe_active
     energizercasing energizercell energizercontroller
 )
 ITEMS=(yellorium_ingot graphite_ingot)
@@ -422,7 +431,7 @@ ctl command "clear @s" >/dev/null
 # ---------------------------------------------------------------------------
 # B. Recipes: all nine shaped recipes, the two controls, the four cooking ones
 # ---------------------------------------------------------------------------
-echo "== B1: the nine carried shaped recipes in a real crafting table =="
+echo "== B1: the eleven carried shaped recipes in a real crafting table =="
 place 118 101 "$CONTENT_Z" minecraft:crafting_table
 end "tp @s 117.5 101 10.5" >/dev/null
 ctl wait 4
@@ -1624,4 +1633,83 @@ awk -v heat="$(fuel_heat_of "$line")" 'BEGIN { exit !(heat > 340 && heat < 470) 
 echo "  iron moderators steady: $l_rate FE/t, $l_used mB in $l_dt ticks, heat $(heat_of "$line"), fuel heat $(fuel_heat_of "$line"), moderators $(moderators_of "$line")"
 fi
 
-echo "PASS: every carried block and item is give-able and place-able, an unknown id is refused, all nine shaped recipes craft with their declared id and count and consume their ingredients (two wrong-ingredient controls stay empty), the four graphite cooking recipes produce graphite, every block drops itself, the 3x3x3 reactor forms and holds the upstream 126.8 FE/t and 0.028 mB/t with a working tap and a receive face, and a 3x3x3 energizer forms at 683212743470724 FE, refuses FE while off, charges from the reactor's tap when on, pushes its FE into the reactor through its output port, scales to 27x at 5x5x5, stops pushing when switched off, and keeps its readout across an unrelated break while a broken shell is re-proven, one energizer serves two adjacent reactors, and a tick that invalidates five machines runs only the budgeted four fresh scans while a status read outside a tick still scans, a tank with room for one ingot keeps the other three of a stack in the port, a machine rebuilt smaller leaves its detached old port inert while the new one still passes FE, a two-controller machine serves each port once a tick and none while off, a two-controller reactor simulates once at ~126.8 FE/t and ~0.028 mB/t read from both controllers, insertion 50 steadies at the predicted ~90.3 FE/t with halved burn, 100 stops fuel use while stored heat radiates, 0 reproduces 126.8 FE/t, and solid moderators in the crossed cells move a 5x3x5 from the predicted air-only ~145.8 FE/t to the predicted iron ~295.4 FE/t at the same fuel burn"
+# ---------------------------------------------------------------------------
+# M. The reinforced variant (0.2.10): 30,000 FE/part, efficiency 1.0
+# ---------------------------------------------------------------------------
+if want M; then
+echo "== M: the reinforced variant (3x3x3, one rod, 4,000 mB) =="
+MX0=118
+MZ0=20
+M_CONTROLLER="$MX0 $((Y0 + 1)) $MZ0"
+M_PORT="$((MX0 + 2)) $((Y0 + 1)) $((MZ0 + 1))"
+M_TAP="$((MX0 + 1)) $((Y0 + 1)) $MZ0"
+M_FUEL="$((MX0 + 1)) $((Y0 + 1)) $((MZ0 + 1))"
+for y in "$Y0" $((Y0 + 1)) $((Y0 + 2)); do
+    fill_box "$MX0" "$y" "$MZ0" "$((MX0 + 2))" "$y" "$((MZ0 + 2))" bigreactors:reinforced_reactorcasing
+done
+place $M_FUEL bigreactors:reinforced_reactorfuelrod
+place "$((MX0 + 1))" $((Y0 + 2)) "$((MZ0 + 1))" bigreactors:reinforced_reactorcontrolrod
+place $M_CONTROLLER bigreactors:reinforced_reactorcontroller
+place $M_PORT bigreactors:reinforced_reactorsolidaccessport
+place $M_TAP bigreactors:reinforced_reactorpowertapfe_active
+ctl wait 8
+line=$(status $M_CONTROLLER)
+echo "  controller: $line"
+case "$line" in
+    *"formed 3x3x3, 1 fuel rods, 1 control rods"*) ;;
+    *) fail "the reinforced 3x3x3 did not form: $line" ;;
+esac
+case "$line" in
+    *"variant reinforced"*) ;;
+    *) fail "the reinforced reactor does not read variant reinforced: $line" ;;
+esac
+[ "$(capacity_of "$line")" = 810000 ] \
+    || fail "the reinforced capacity is $(capacity_of "$line"), not 810000 (30000 x 27 x 1.0): $line"
+echo "  capacity 810000 FE (30000 x 27 x 1.0), variant reinforced"
+ctl container $M_PORT bigreactors:yellorium_ingot 4 >/dev/null
+ctl wait 8
+line=$(status $M_CONTROLLER)
+echo "  fuelled: $line"
+[ "$(fuel_of "$line")" = 4000 ] || fail "the reinforced tank did not take 4,000 mB: $line"
+click_from "$((MX0 - 1)).5" 101 "$MZ0.5" $M_CONTROLLER west
+line=$(status $M_CONTROLLER)
+echo "  switched on: $line"
+[ "$(active_of "$line")" = true ] || fail "the reinforced reactor did not switch on: $line"
+
+echo "  -- warm to steady state, then measure a 100-tick window (predicted 158.50 FE/t)"
+ctl wait 300
+line=$(status $M_CONTROLLER)
+tap_line=$(status $M_TAP)
+m_total0=$(( $(energy_of "$line" || echo 0) + $(energy_of "$tap_line" || echo 0) ))
+m_fuel0=$(fuel_of "$line")
+m_t0=$(field "$tap_line" "t=")
+echo "  t=$m_t0: $m_total0 FE total, fuel $m_fuel0 mB: $line"
+echo "  tap: $tap_line"
+ctl wait 100
+line=$(status $M_CONTROLLER)
+tap_line=$(status $M_TAP)
+m_total1=$(( $(energy_of "$line" || echo 0) + $(energy_of "$tap_line" || echo 0) ))
+m_dt=$(( $(field "$tap_line" "t=") - m_t0 ))
+m_rate=$(awk -v a="$m_total0" -v b="$m_total1" -v d="$m_dt" 'BEGIN { printf "%.2f", (d > 0 ? (b - a) / d : 0) }')
+m_used=$((m_fuel0 - $(fuel_of "$line")))
+echo "  $m_dt ticks: $m_total0 -> $m_total1 FE, $m_rate FE/t reinforced (predicted 158.50); fuel $m_fuel0 -> $(fuel_of "$line") mB ($m_used in window)"
+echo "  $line"
+m_lo=151
+m_hi=166
+if [ "${SELFTEST:-}" = "reinforced" ]; then
+    echo "  SELFTEST=reinforced: expecting the basic rate (this must fail)"
+    m_lo=118
+    m_hi=132
+fi
+awk -v rate="$m_rate" -v lo="$m_lo" -v hi="$m_hi" 'BEGIN { exit !(rate > lo && rate < hi) }' \
+    || fail "the reinforced reactor made $m_rate FE/t, not the predicted ~158.50 FE/t: $line"
+awk -v used="$m_used" -v d="$m_dt" 'BEGIN { r = (d > 0 ? used / d : 0); exit !(r >= 0.02 && r <= 0.04) }' \
+    || fail "the reinforced leg burned $m_used mB in $m_dt ticks, not the predicted ~0.028 mB/t: $line"
+awk -v heat="$(heat_of "$line")" 'BEGIN { exit !(heat > 415 && heat < 438) }' \
+    || fail "reinforced reactor heat is $(heat_of "$line"), not the predicted 426.3: $line"
+awk -v heat="$(fuel_heat_of "$line")" 'BEGIN { exit !(heat > 2010 && heat < 2160) }' \
+    || fail "reinforced fuel heat is $(fuel_heat_of "$line"), not the predicted 2084.8: $line"
+echo "  reinforced steady: $m_rate FE/t, $m_used mB in $m_dt ticks, heat $(heat_of "$line"), fuel heat $(fuel_heat_of "$line"), capacity $(capacity_of "$line")"
+fi
+
+echo "PASS: every carried block and item is give-able and place-able, an unknown id is refused, all eleven shaped recipes craft with their declared id and count and consume their ingredients (two wrong-ingredient controls stay empty), the four graphite cooking recipes produce graphite, every block drops itself, the 3x3x3 reactor forms and holds the upstream 126.8 FE/t and 0.028 mB/t with a working tap and a receive face, and a 3x3x3 energizer forms at 683212743470724 FE, refuses FE while off, charges from the reactor's tap when on, pushes its FE into the reactor through its output port, scales to 27x at 5x5x5, stops pushing when switched off, and keeps its readout across an unrelated break while a broken shell is re-proven, one energizer serves two adjacent reactors, and a tick that invalidates five machines runs only the budgeted four fresh scans while a status read outside a tick still scans, a tank with room for one ingot keeps the other three of a stack in the port, a machine rebuilt smaller leaves its detached old port inert while the new one still passes FE, a two-controller machine serves each port once a tick and none while off, a two-controller reactor simulates once at ~126.8 FE/t and ~0.028 mB/t read from both controllers, insertion 50 steadies at the predicted ~90.3 FE/t with halved burn, 100 stops fuel use while stored heat radiates, 0 reproduces 126.8 FE/t, and solid moderators in the crossed cells move a 5x3x5 from the predicted air-only ~145.8 FE/t to the predicted iron ~295.4 FE/t at the same fuel burn, and the reinforced variant forms a 3x3x3 holding 810000 FE (30000 x 27 x 1.0) and steadies at the predicted ~158.5 FE/t with the same heats and burn, while the basic 3x3x3 in the same run still makes 126.8 FE/t"
