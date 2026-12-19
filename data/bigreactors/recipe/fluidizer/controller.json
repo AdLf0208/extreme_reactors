@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "C": "bigreactors:fluidizercasing",
+    "X": "minecraft:comparator",
+    "Y": "bigreactors:yellorium_ingot",
+    "E": "minecraft:emerald",
+    "P": "minecraft:glowstone_dust"
+  },
+  "pattern": [
+    "CXC",
+    "YEY",
+    "CPC"
+  ],
+  "result": {
+    "count": 1,
+    "id": "bigreactors:fluidizercontroller"
+  }
+}

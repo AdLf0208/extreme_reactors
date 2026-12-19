@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "B": "bigreactors:benitoite_crystal",
+    "C": "bigreactors:energycore",
+    "G": "minecraft:gold_block",
+    "I": "minecraft:iron_block"
+  },
+  "pattern": [
+    "BGB",
+    "ICI",
+    "BGB"
+  ],
+  "result": {
+    "count": 1,
+    "id": "bigreactors:energizercell"
+  }
+}

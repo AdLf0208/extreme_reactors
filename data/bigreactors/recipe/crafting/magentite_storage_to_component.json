@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "group": "bigreactors:reactants",
+  "ingredients": [
+    "bigreactors:magentite_block"
+  ],
+  "result": {
+    "count": 9,
+    "id": "bigreactors:magentite_ingot"
+  }
+}

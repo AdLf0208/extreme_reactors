@@ -1,0 +1,8 @@
+{
+  "variants": {
+    "": {
+      "model": "bigreactors:block/turbine/reinforced/rotorblade_z",
+      "x": 90
+    }
+  }
+}

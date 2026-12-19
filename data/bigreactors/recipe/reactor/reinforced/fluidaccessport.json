@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "key": {
+    "C": "bigreactors:reinforced_reactorcasing",
+    "H": "minecraft:hopper",
+    "M": "minecraft:iron_block",
+    "W": "minecraft:bucket",
+    "X": "minecraft:piston"
+  },
+  "pattern": [
+    "CHC",
+    "MWM",
+    "CXC"
+  ],
+  "result": {
+    "count": 1,
+    "id": "bigreactors:reinforced_reactorfluidaccessport"
+  }
+}

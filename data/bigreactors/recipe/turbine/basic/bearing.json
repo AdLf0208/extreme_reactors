@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "key": {
+    "B": "minecraft:iron_block",
+    "I": "minecraft:iron_ingot",
+    "R": "minecraft:redstone_block"
+  },
+  "pattern": [
+    "IRI",
+    "B B",
+    "IRI"
+  ],
+  "result": {
+    "count": 1,
+    "id": "bigreactors:basic_turbinerotorbearing"
+  }
+}

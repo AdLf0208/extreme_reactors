@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "C": "bigreactors:fluidizercasing",
+    "1": "minecraft:repeater",
+    "2": "minecraft:redstone_block",
+    "3": "minecraft:diamond"
+  },
+  "pattern": [
+    "C2C",
+    "313",
+    "C2C"
+  ],
+  "result": {
+    "count": 1,
+    "id": "bigreactors:fluidizerpowerport"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "key": {
+    "B": "minecraft:lava_bucket",
+    "C": "bigreactors:reinforced_reactorcasing",
+    "S": "minecraft:water_bucket"
+  },
+  "pattern": [
+    "CBC",
+    "BSB",
+    "CBC"
+  ],
+  "result": {
+    "count": 1,
+    "id": "bigreactors:reinforced_reactorfluidport_forge_active"
+  }
+}

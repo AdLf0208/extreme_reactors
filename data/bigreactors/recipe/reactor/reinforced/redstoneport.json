@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "key": {
+    "C": "bigreactors:reinforced_reactorcasing",
+    "G": "minecraft:gold_block",
+    "M": "minecraft:iron_block",
+    "X": "minecraft:repeater",
+    "Z": "minecraft:comparator"
+  },
+  "pattern": [
+    "CZC",
+    "MGM",
+    "CXC"
+  ],
+  "result": {
+    "count": 1,
+    "id": "bigreactors:reinforced_reactorredstoneport"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "group": "bigreactors:reactants",
+  "ingredients": [
+    "bigreactors:cyanite_ingot",
+    "bigreactors:cyanite_ingot",
+    "bigreactors:cyanite_ingot",
+    "bigreactors:cyanite_ingot",
+    "bigreactors:cyanite_ingot",
+    "bigreactors:cyanite_ingot",
+    "bigreactors:cyanite_ingot",
+    "bigreactors:cyanite_ingot",
+    "bigreactors:cyanite_ingot"
+  ],
+  "result": {
+    "count": 1,
+    "id": "bigreactors:cyanite_block"
+  }
+}

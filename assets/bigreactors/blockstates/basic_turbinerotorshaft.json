@@ -1,0 +1,8 @@
+{
+  "variants": {
+    "": {
+      "model": "bigreactors:block/turbine/basic/rotorshaft_z_0c",
+      "x": 270
+    }
+  }
+}
