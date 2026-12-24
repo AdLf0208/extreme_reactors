@@ -14,10 +14,10 @@ One flat **`.hmod`** (`bigreactors.hmod`), the SDK format of 2026-11-18: content
 code in one package, so nothing else has to be installed.
 
 ```text
-horizon-mod.toml     the only manifest: id, version 0.2.37, api 0.2, the [native] pins
+horizon-mod.toml     the only manifest: id, version 0.2.38, api 0.2, the [native] pins
 Cargo.toml           one crate; the only dependency is horizon-mod-api from .horizon/sdk/
 src/lib.rs           the one #[mod_api::horizon_mod] impl Hooks (glue and Parts)
-src/runtime.rs       the pure reactor, energizer, turbine, reprocessor, fluidizer and redstone logic, 146 tests
+src/runtime.rs       the pure reactor, energizer, turbine, reprocessor, fluidizer and redstone logic, 147 tests
 assets/bigreactors/  carried blockstates, models, textures, item definitions and lang
 data/bigreactors/    carried block/item declarations, loot, recipes, a creative tab
 data/c/              the c:ingots/yellorium and c:ingots/graphite item tags
@@ -151,6 +151,13 @@ LICENSE, LICENSE-NOTICE.md, icon.png
   fluids draw water's textures in the jar's own tint per fluid
   (`ReactorFluidType.of`; steam is untinted), recorded in
   `data/bigreactors/horizon/fluid/<name>.json`.
+- **The reprocessor** (0.2.24, all five rows 0.2.38): the fixed 3×7×3 machine
+  runs every `bigreactors:reprocessor` row the jar carries — the tank takes
+  water or the mod's cyanite, magentite and rossinite fluids (right-click the
+  fluid injector with a bucket to fill it) and each 40-tick operation spends
+  1,000 FE and consumes the waste stack (2 cyanite -> blutonium, 2 blutonium ->
+  ludicrite, 2 ludicrite -> ridiculite, 2 ridiculite -> inanite, 16 benitoite
+  crystals -> insanite; the last row takes 2,000 mB of rossinite).
 - **The yellorite ores** (0.2.34): `yellorite_ore` and `deepslate_yellorite_ore`
   are carried with the jar's blockstates, models, animated textures and loot
   tables: broken without silk touch they drop `raw_yellorium` (fortune scales

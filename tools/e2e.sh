@@ -182,10 +182,10 @@ export LC_ALL=C
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 PORT=${PORT:-$(dirname "$SCRIPT_DIR")}
 CLONE=${CLONE:-$(cd "$(dirname "$PORT")/.." && pwd)}
-PIN_BIN=$CLONE/ports/_shared/bin/horizon-c666da0
+PIN_BIN=$CLONE/ports/_shared/bin/horizon-ee172b7
 CTL=${CTL:-$PIN_BIN/horizon-ctl}
 GAME=${GAME:-}
-RES=${RES:-${HORIZON_RES:-/home/adlf/Desktop/horizon/.local/horizon-client/26.3}}
+RES=${RES:-${HORIZON_RES:-/home/adlf/Desktop/horizon/.local/horizon-client/26.4.1}}
 SOCK=${SOCK:-/tmp/opencode/bigreactors-e2e.sock}
 SELFTEST=${SELFTEST:-0}
 NEGATIVE=${NEGATIVE:-0}
@@ -377,10 +377,14 @@ build_energizer5() { # X0 Y0 Z0
 # upstream has): the face matters, because a controller between two machines is only
 # reachable from the side it does not share.
 click_from() { # PX PY PZ X Y Z FACE
+    local reply
     end "tp @s $1 $2 $3" >/dev/null
     ctl wait 5
     ctl look-at-block $4 $5 $6 $7 >/dev/null 2>&1 || true
-    ctl interact $4 $5 $6 $7 >/dev/null || fail "the block at $4,$5,$6 did not take a right click on its $7 face"
+    if ! reply=$(ctl interact $4 $5 $6 $7 2>&1); then
+        echo "  interact reply: $reply" >&2
+        fail "the block at $4,$5,$6 did not take a right click on its $7 face"
+    fi
     ctl wait 5
 }
 
@@ -2940,7 +2944,10 @@ esac
 [ "$(rp_progress "$line")" = 0 ] || fail "a fresh reprocessor has progress: $line"
 
 echo "== T2: the controller switches the machine on =="
-click_from "$((TX0 + 1)).5" 101 "$((TZ0 + 3)).5" $T_CTRL south
+# Stand two blocks south of the shell's south wall (z=TZ0+4.5, cell TZ0+4): the
+# 3x7x3 shell is three deep, so the old spot one block off the wall (TZ0+3.5) sat
+# inside the wall's casing cell and the aim ray started in the casing.
+click_from "$((TX0 + 1)).5" 101 "$((TZ0 + 4)).5" $T_CTRL south
 line=$(status $T_CTRL)
 echo "  $line"
 [ "$(rp_active "$line")" = true ] || fail "the controller did not switch the reprocessor on: $line"
@@ -3028,6 +3035,72 @@ case "$line" in
     *"waste empty, output bigreactors:blutonium_ingot x1"*) ;;
     *) fail "the operation did not consume the waste" ;;
 esac
+
+echo "== T7-T10: the reprocessor's other four jar rows (fluids from the mod's own buckets) =="
+# Reconnect the reactor's tap to top the buffer up for the four remaining rows,
+# then disconnect it again so every row's 1,000 FE spend is measured exactly.
+place "$((RX0 + 2))" $((TY0 + 2)) "$((TZ0 + 1))" bigreactors:basic_reactorpowertapfe_active
+for _ in $(seq 1 30); do
+    ctl wait 20 >/dev/null
+    line=$(status $T_CTRL)
+    [ "$(energy_of "$line" || echo 0)" -ge 5000 ] && break
+done
+place "$((RX0 + 2))" $((TY0 + 2)) "$((TZ0 + 1))" minecraft:air
+ctl wait 4
+line=$(status $T_CTRL)
+e_row0=$(energy_of "$line" || echo 0)
+[ "$e_row0" -ge 5000 ] || fail "the reprocessor buffer did not recharge for the remaining rows: $line"
+echo "  recharged: $line"
+
+rp_fluid_row() { # LABEL BUCKETS FLUID WASTE WASTE_COUNT RESULT
+    local label=$1 buckets=$2 fluid=$3 waste=$4 waste_count=$5 result=$6
+    local line out want_out e_before e_after n
+    echo "== $label: ${buckets} x bigreactors:${fluid}_bucket + ${waste_count} ${waste} -> ${result} for exactly 1000 FE =="
+    ctl command "item replace block $T_OUT container.0 with minecraft:air" >/dev/null \
+        || fail "the output port refused to clear its slot"
+    for n in $(seq 1 "$buckets"); do
+        ctl command "clear @s" >/dev/null
+        ctl give "bigreactors:${fluid}_bucket" 1 >/dev/null \
+            || fail "give bigreactors:${fluid}_bucket failed"
+        ctl wait 3
+        click_from "$((TX0 + 3)).5" 101 "$((TZ0 + 1)).5" $T_FLUID east
+    done
+    line=$(status $T_CTRL)
+    echo "  after the bucket(s): $line"
+    [ "$(rp_fluid "$line")" = "bigreactors:${fluid} $((1000 * buckets)) mB" ] \
+        || fail "the fluid injector did not take the ${fluid} bucket(s): $line"
+    ctl command "item replace block $T_WASTE container.0 with $waste $waste_count" >/dev/null \
+        || fail "the waste injector refused $waste"
+    e_before=$(energy_of "$line")
+    out=""
+    for _ in $(seq 1 40); do
+        ctl wait 10 >/dev/null
+        line=$(status $T_CTRL)
+        case "$line" in
+            *"output $result x1"*) out=$result; break ;;
+        esac
+    done
+    want_out=$result
+    if [ "${SELFTEST:-}" = reproc-fluid ] && [ "$label" = T7 ]; then
+        echo "  SELFTEST=reproc-fluid: expecting minecraft:diamond in the output port (selftest: must fail)"
+        want_out=minecraft:diamond
+    fi
+    echo "  $line"
+    [ "$out" = "$want_out" ] || fail "the output port does not hold one $want_out: $line"
+    [ "$(rp_fluid "$line")" = "empty" ] || fail "the tank is not empty after the operation: $line"
+    e_after=$(energy_of "$line")
+    echo "  buffer $e_before -> $e_after FE: the operation spent $((e_before - e_after)) (40 ticks x 25)"
+    [ $((e_before - e_after)) -eq 1000 ] || fail "the operation spent $((e_before - e_after)) FE, not 1000: $line"
+    [ "$(rp_progress "$line")" = 0 ] || fail "the operation did not reset its progress: $line"
+    case "$line" in
+        *"waste empty, output $result x1"*) ;;
+        *) fail "the operation did not consume the waste: $line" ;;
+    esac
+}
+rp_fluid_row T7 1 cyanite bigreactors:blutonium_ingot 2 bigreactors:ludicrite_ingot
+rp_fluid_row T8 1 magentite bigreactors:ludicrite_ingot 2 bigreactors:ridiculite_ingot
+rp_fluid_row T9 1 rossinite bigreactors:ridiculite_ingot 2 bigreactors:inanite_ingot
+rp_fluid_row T10 2 rossinite bigreactors:benitoite_crystal 16 bigreactors:insanite_ingot
 
 # U. The fluidizer (0.2.25): the jar's 3..16 box, the solid and mixing rows
 # ---------------------------------------------------------------------------
@@ -3394,18 +3467,22 @@ case "$line" in
 esac
 say "bigreactors insertion $V_CTRL 100"
 ctl wait 6
-# Top the water up until the shared pool stops growing: then nothing boils.
+# Top the water up until the shared pool stops growing AND the reactor has
+# cooled below boiling (100 C): at ee172b7 the steam tank can hit its cap while
+# the reactor is still hot, so the pool plateaus with every new bucket boiling
+# away and the loop must keep feeding and waiting for the heat to fall.
 prev_total=-1
 for _ in $(seq 1 40); do
     line=$(status $V_CTRL)
     w=$(v_coolant "$line"); s=$(v_vapor "$line")
     total=$(( ${w:-0} + ${s:-0} ))
-    [ "$total" = "$prev_total" ] && break
+    [ "$total" = "$prev_total" ] && awk -v h="$(heat_of "$line" || echo 9999)" 'BEGIN { exit !(h < 100) }' && break
     prev_total=$total
     ctl command "clear @s" >/dev/null
     ctl give minecraft:water_bucket 1 >/dev/null
     ctl wait 3
     click_from 132.5 101 -0.5 $V_PORT north
+    ctl wait 20 >/dev/null
 done
 echo "  topped-up tanks: $line"
 prev_w=""; prev_s=""; settled=0

@@ -2174,22 +2174,54 @@ pub struct ReprocessorRecipe {
     pub result_count: u32,
 }
 
-/// The rows this port can run. The jar's other four
-/// (`blutonium_to_ludicrite`, `ludicrite_to_ridiculite`,
-/// `ridiculite_to_inanite`, `rossinite_to_insanite`) need the fluids
-/// `bigreactors:cyanite`, `bigreactors:magentite` and `bigreactors:rossinite`,
-/// which only the fluidizer produces: `blocked(fluidizer-fluids)` until that
-/// machine is ported. The water row is exactly the jar's
-/// `cyanite_to_blutonium` (2 cyanite ingots + 1,000 mB water -> 1 blutonium
-/// ingot).
-pub const REPROCESSOR_RECIPES: &[ReprocessorRecipe] = &[ReprocessorRecipe {
-    waste: "bigreactors:cyanite_ingot",
-    waste_count: 2,
-    fluid: "minecraft:water",
-    fluid_amount: 1_000,
-    result: "bigreactors:blutonium_ingot",
-    result_count: 1,
-}];
+/// All five rows of the jar's `bigreactors:reprocessor` recipe type
+/// (`data/bigreactors/recipe/reprocessor/*.json`): cyanite->blutonium
+/// (water), blutonium->ludicrite (cyanite fluid), ludicrite->ridiculite
+/// (magentite fluid), ridiculite->inanite (rossinite fluid) and
+/// benitoite->insanite (rossinite fluid, 2,000 mB, 16 crystals). Every row is
+/// 40 ticks at 25 FE/tick (1,000 FE).
+pub const REPROCESSOR_RECIPES: &[ReprocessorRecipe] = &[
+    ReprocessorRecipe {
+        waste: "bigreactors:cyanite_ingot",
+        waste_count: 2,
+        fluid: "minecraft:water",
+        fluid_amount: 1_000,
+        result: "bigreactors:blutonium_ingot",
+        result_count: 1,
+    },
+    ReprocessorRecipe {
+        waste: "bigreactors:blutonium_ingot",
+        waste_count: 2,
+        fluid: "bigreactors:cyanite",
+        fluid_amount: 1_000,
+        result: "bigreactors:ludicrite_ingot",
+        result_count: 1,
+    },
+    ReprocessorRecipe {
+        waste: "bigreactors:ludicrite_ingot",
+        waste_count: 2,
+        fluid: "bigreactors:magentite",
+        fluid_amount: 1_000,
+        result: "bigreactors:ridiculite_ingot",
+        result_count: 1,
+    },
+    ReprocessorRecipe {
+        waste: "bigreactors:ridiculite_ingot",
+        waste_count: 2,
+        fluid: "bigreactors:rossinite",
+        fluid_amount: 1_000,
+        result: "bigreactors:inanite_ingot",
+        result_count: 1,
+    },
+    ReprocessorRecipe {
+        waste: "bigreactors:benitoite_crystal",
+        waste_count: 16,
+        fluid: "bigreactors:rossinite",
+        fluid_amount: 2_000,
+        result: "bigreactors:insanite_ingot",
+        result_count: 1,
+    },
+];
 
 /// What one processed tick did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -5100,10 +5132,16 @@ mod tests {
             "capacity clamps"
         );
         assert_eq!(machine.fluid_amount, REPROCESSOR_FLUID_CAPACITY);
+        let mut cyanite = Reprocessor::new();
         assert_eq!(
-            machine.insert_fluid("bigreactors:cyanite", 1_000),
+            cyanite.insert_fluid("bigreactors:cyanite", 1_000),
+            1_000,
+            "the blutonium -> ludicrite row takes cyanite fluid"
+        );
+        assert_eq!(
+            cyanite.insert_fluid("minecraft:lava", 1_000),
             0,
-            "no carried row takes it"
+            "a fluid no carried row takes is refused"
         );
         let mut empty = Reprocessor::new();
         assert_eq!(empty.insert_fluid("minecraft:water", 1_000), 1_000);
@@ -5190,6 +5228,124 @@ mod tests {
         assert_eq!(machine.energy, 100);
         assert!(machine.toggle());
         assert!(machine.active);
+    }
+
+    #[test]
+    fn the_reprocessor_carries_all_five_jar_rows() {
+        assert_eq!(REPROCESSOR_RECIPES.len(), 5);
+        let rows = [
+            (
+                "bigreactors:cyanite_ingot",
+                2,
+                "minecraft:water",
+                1_000,
+                "bigreactors:blutonium_ingot",
+            ),
+            (
+                "bigreactors:blutonium_ingot",
+                2,
+                "bigreactors:cyanite",
+                1_000,
+                "bigreactors:ludicrite_ingot",
+            ),
+            (
+                "bigreactors:ludicrite_ingot",
+                2,
+                "bigreactors:magentite",
+                1_000,
+                "bigreactors:ridiculite_ingot",
+            ),
+            (
+                "bigreactors:ridiculite_ingot",
+                2,
+                "bigreactors:rossinite",
+                1_000,
+                "bigreactors:inanite_ingot",
+            ),
+            (
+                "bigreactors:benitoite_crystal",
+                16,
+                "bigreactors:rossinite",
+                2_000,
+                "bigreactors:insanite_ingot",
+            ),
+        ];
+        for (waste, count, fluid, amount, result) in rows {
+            let recipe = REPROCESSOR_RECIPES
+                .iter()
+                .find(|recipe| recipe.waste == waste)
+                .unwrap_or_else(|| panic!("missing reprocessor row for {waste}"));
+            assert_eq!(
+                (
+                    recipe.waste_count,
+                    recipe.fluid,
+                    recipe.fluid_amount,
+                    recipe.result,
+                    recipe.result_count
+                ),
+                (count, fluid, amount, result, 1),
+                "{waste}"
+            );
+            assert!(Reprocessor::accepts_fluid(fluid), "{fluid}");
+            let mut machine = Reprocessor::new();
+            machine.active = true;
+            machine.insert_energy(REPROCESSOR_ENERGY_CAPACITY as u32);
+            assert_eq!(machine.insert_fluid(fluid, amount), amount, "{fluid}");
+            for tick in 1..REPROCESSOR_TICKS {
+                assert_eq!(
+                    machine.tick(Some((waste, count)), true),
+                    ReprocessorStep::Processing,
+                    "{waste} tick {tick}"
+                );
+            }
+            assert_eq!(
+                machine.tick(Some((waste, count)), true),
+                ReprocessorStep::Done(recipe),
+                "{waste}"
+            );
+            assert_eq!(
+                (machine.fluid_amount, machine.energy, machine.progress),
+                (0, REPROCESSOR_ENERGY_CAPACITY - 1_000, 0),
+                "{waste}"
+            );
+        }
+        assert!(!Reprocessor::accepts_fluid("bigreactors:yellorium"));
+        let mut machine = Reprocessor::new();
+        assert_eq!(machine.insert_fluid("bigreactors:cyanite", 1_000), 1_000);
+        assert!(
+            machine
+                .matching_recipe("bigreactors:blutonium_ingot", 1)
+                .is_none()
+        );
+        assert!(
+            machine
+                .matching_recipe("bigreactors:blutonium_ingot", 2)
+                .is_some()
+        );
+        let mut rossinite = Reprocessor::new();
+        assert_eq!(
+            rossinite.insert_fluid("bigreactors:rossinite", 1_000),
+            1_000
+        );
+        assert!(
+            rossinite
+                .matching_recipe("bigreactors:benitoite_crystal", 16)
+                .is_none()
+        );
+        assert_eq!(
+            rossinite.insert_fluid("bigreactors:rossinite", 1_000),
+            1_000
+        );
+        assert!(
+            rossinite
+                .matching_recipe("bigreactors:benitoite_crystal", 15)
+                .is_none()
+        );
+        assert!(
+            rossinite
+                .matching_recipe("bigreactors:benitoite_crystal", 16)
+                .is_some()
+        );
     }
 }
 
