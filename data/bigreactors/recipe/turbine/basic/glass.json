@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "key": {
+    "C": "bigreactors:basic_turbinecasing",
+    "G": "minecraft:glass"
+  },
+  "pattern": [
+    "GCG"
+  ],
+  "result": {
+    "count": 1,
+    "id": "bigreactors:basic_turbineglass"
+  }
+}

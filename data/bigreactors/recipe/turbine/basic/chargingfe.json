@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "key": {
+    "1": "minecraft:glowstone_dust",
+    "2": "minecraft:redstone",
+    "G": "minecraft:glass",
+    "T": "bigreactors:basic_turbinepowertapfe_active"
+  },
+  "pattern": [
+    "212",
+    "GTG",
+    "212"
+  ],
+  "result": {
+    "count": 1,
+    "id": "bigreactors:basic_turbinechargingportfe"
+  }
+}

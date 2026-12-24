@@ -160,3 +160,96 @@ findings; the jar stays as evidence.
   declares it on every part.
 - No GUI: right-clicking the controller toggles it (upstream's GUI button), and
   `/bigreactors status` is the read-only harness view (upstream has no command).
+
+## Slice: the reinforced turbine variant and the remaining parts (0.2.27)
+
+Upstream source read at tag `1.21.1-2.4.27` (commit `f6cc651`, the clone at
+`ports/_shared/upstream/bigreactors`): `turbine/variant/TurbineVariant.java`,
+`turbine/TurbinePartType.java`, `turbine/part/TurbineCreativeSteamGenerator.java`,
+`turbine/part/TurbineRedstonePortEntity.java`, `turbine/sensor/TurbineSensorType.java`,
+`config/Turbine.java`, `turbine/TurbineLogic.java`, `turbine/TurbineData.java`.
+The clone stays until the notes are written (this file is the record).
+
+| value | source | used |
+|---|---|---|
+| `Basic`: box `Builder.create(5, 10)`, part FE 10_000, efficiency 0.8, extraction 50_000, charger 500, flow 1000, mB/blade 15, part tank 250 capped 10_000, blade mass 8, shaft mass 8, max speed 1000, drag 0.01 | `TurbineVariant.java` | the existing constants (unchanged) |
+| `Reinforced`: box `Builder.create(1000)` so the config wins, part FE 20_000, efficiency 1.0, extraction 50_000_000, charger 25_000, flow 2000, mB/blade 25, part tank 500 capped 300_000, blade mass 10, shaft mass 10, max speed 2000, drag 0.01 | `TurbineVariant.java` | `TurbineVariant::Reinforced` in `src/runtime.rs` |
+| `maxTurbineSize` default 32, `maxTurbineHeight` default 32 | `config/Turbine.java` | the reinforced box `[32, 32, 32]` |
+| `BASIC_INVALID_PARTS = {ComputerPort}`: the basic variant refuses the computer port, the reinforced accepts it | `TurbineVariant.java` | the computer port stays unported (blocked, no peripheral surface), so the compatibility test is not exercised |
+| `getBlockProperties = strength(3.0F, 6.0F)` basic, `strength(6.0F, 6.0F)` reinforced | `TurbineVariant.java` | the reinforced block declarations' hardness 6.0 |
+| the creative steam generator fills the input fluid handler with `getMaxIntakeRateHardLimit()` every server tick, with the active check commented out | `TurbineCreativeSteamGenerator.java` | `fill_creative_steam` in `src/lib.rs` |
+| the redstone port's sensor type, behaviour and threshold are set by GUI commands (`setNewSensorFromGUI`, `disableSensorFromGUI`); the default is `Disabled`; output sensors emit a redstone signal, input sensors drive the machine (`SetFromSignal`, `ToggleOnPulse`, …) | `TurbineRedstonePortEntity.java`, `TurbineSensorType.java` | the block is carried; the behaviour is a recorded gap: no GUI surface in this port |
+| `TurbineLogic.update` applies no variant generation efficiency and no speed cap; the variant efficiency is used for the energy buffer capacity | `TurbineLogic.java`, `TurbineData.java` | the port keeps its calibrated 0.8/1.0 factor per variant (a deviation carried from 0.2.26) |
+
+## Slice: the redstone port's sensor surface (0.2.28)
+
+Upstream re-derived at tag `1.21.1-2.4.27` (`f6cc651`) for the sensor surface (the clone was
+already deleted; the census with file:line lives in
+`ports/_shared/evidence/bigreactors/redstone/gate-redstone.log` §8):
+`turbine/sensor/TurbineSensorType.java:40-64` (seven sensors: Disabled, inputActive,
+inputEngageCoils, inputFlowRegulator, outputRotorSpeed, outputEnergyAmount, outputCoolantAmount,
+outputVaporAmount), `turbine/part/TurbineRedstonePortEntity.java` (:71-72 the 15/0 answer,
+:99-108 the neighbour sample, :139 the 20-tick cadence, :257 the active test, :291-322 the GUI
+set/disable), `TurbineRedstonePortBlock.java` (isSignalSource true, getSignal/getDirectSignal =
+the port's answer), `TurbineSensorSetting.java` (the input actions), ZeroCore
+`SensorBehavior.java:80-110` (onPulse, outputTest) and `AbstractSensorSetting.java:37-64`.
+
+| behaviour | source | used |
+|---|---|---|
+| output answer 15/0, `outputTest` above/below/between | `TurbineRedstonePortEntity.java:71-72`, `SensorBehavior.java:96-110` | `RedstoneSetting::output_test` and `publish_redstone_output` |
+| `inputActive` set/toggle | `TurbineSensorSetting.java` | `RedstoneSetting::input_action` |
+| setting compound (sensor, behavior, v1, v2) | `AbstractSensorSetting.java:37-64` | the port BE's saved keys |
+| GUI-only configuration | `TurbineRedstonePortEntity.java:291-322` | the `/bigreactors redstone` command (no screen here) |
+
+The remaining sensors and the reactor's own redstone port stay recorded gaps in `notes.md`.
+
+## Slice: the yellorite ores (0.2.34)
+
+Upstream read at tag `1.21.1-2.4.27` (`f6cc65140a8abbfc87137f5c54fc641085f66048`), shallow clone
+`ports/_shared/upstream/bigreactors` (deleted after the findings): `gamecontent/Content.java`
+`:183-184` (the two ore registrations) and `:484-496` (`registerOreBlock`).
+
+| value | source | used |
+|---|---|---|
+| `yellorite_ore`: `ModOreBlock(Properties.of().mapColor(YELLOW).sound(STONE).requiresCorrectToolForDrops().instrument(BASEDRUM).strength(3.0F, 3.0F), 0, 0)` | `Content.java:183,484-496` | coal-ore template, hardness/resistance 3.0, stone sounds, requires tool |
+| `deepslate_yellorite_ore`: the same call with the same 3.0/3.0 strength and 0 xp (the deepslate name does not make it harder) | `Content.java:184` | the same declaration |
+| xp dropped: 0 | `registerOreBlock(name, color, 0, 0)` | none (the pin's `break_experience` is name-based over vanilla ids, so a mod ore gets none anyway) |
+| drops: silk touch -> the block, otherwise `raw_yellorium` with fortune `ore_drops` + explosion decay | the jar's `loot_table/blocks/{yellorite,deepslate_yellorite}_ore.json` | carried as 26.3 loot (`tool/can_silk_touch`, `modifier`) |
+| both ores in `needs_iron_tool` and `mineable/pickaxe` | the jar's `data/minecraft/tags/block/` | the port's tags |
+| worldgen: configured/placed features + biome modifiers | the jar's `worldgen/` and `neoforge/biome_modifier/` | carried in 0.2.36 (see the ore worldgen slice) |
+
+## Slice: the anglesite and benitoite ores (0.2.35)
+
+Upstream read at tag `1.21.1-2.4.27` (`f6cc65140a8abbfc87137f5c54fc641085f66048`), shallow clone
+`ports/_shared/upstream/bigreactors` (deleted after the findings): `gamecontent/Content.java`
+`:185-186` (the two ore registrations over `:484-497`), `datagen/loot/BlockSubProvider.java`
+`:49-50`, `datagen/tag/BlockTagsDataProvider.java` `:46-50`,
+`datagen/tag/ItemTagsDataProvider.java` `:33-44`, `datagen/client/GenericModelsDataProvider.java`
+`:39-40` and the creative tab at `:1436`.
+
+| value | source | used |
+|---|---|---|
+| `anglesite_ore`: `ModOreBlock(Properties.of().mapColor(ORANGE).sound(STONE).requiresCorrectToolForDrops().instrument(BASEDRUM).strength(3.0F, 3.0F), 3, 5)` | `Content.java:185,484-497` | coal-ore template, hardness/resistance 3.0, stone sounds, requires tool |
+| `benitoite_ore`: the same call with `DyeColor.LIGHT_BLUE` and the same 3.0/3.0 strength and 3-5 xp | `Content.java:186` | the same declaration |
+| xp dropped: 3-5 | the two-arg `registerOreBlock` overload delegates to `(name, color, 3, 5)` | none: the pin's `break_experience` is name-based over vanilla ids, so a mod ore gets none (deviation recorded in CONTENT.md) |
+| drops: silk touch -> the block, otherwise `anglesite_crystal` / `benitoite_crystal` with fortune `ore_drops` + explosion decay | `BlockSubProvider.java:49-50`; the jar's `loot_table/blocks/{anglesite,benitoite}_ore.json` | carried as 26.3 loot (`tool/can_silk_touch`, `modifier`) |
+| both ores in `mineable/pickaxe` and `needs_iron_tool` | the jar's `data/minecraft/tags/block/` | the port's tags |
+| `c:ores/anglesite`, `c:ores/benitoite`, `c:ores`, and benitoite in `c:ores_in_ground/netherrack` | `BlockTagsDataProvider.java:46-50`, `ItemTagsDataProvider.java:33-44` | the `c:` tags are dropped like every common tag (namespace rule) |
+| worldgen: configured/placed features + biome modifiers | the jar's `worldgen/` and `neoforge/biome_modifier/` | carried in 0.2.36 (see the ore worldgen slice) |
+
+## Slice: the ore worldgen (0.2.36)
+
+Upstream read at tag `1.21.1-2.4.27` (`f6cc65140a8abbfc87137f5c54fc641085f66048`), shallow clone
+`ports/_shared/upstream/bigreactors` (deleted after the findings):
+`loader/forge/gamecontent/worldgen/OreBiomeModifier.java`, `gamecontent/Content.java:1396-1417`,
+and the jar's `data/bigreactors/worldgen/{configured_feature,placed_feature}/*.json` and
+`data/bigreactors/neoforge/biome_modifier/*.json`.
+
+| value | source | used |
+|---|---|---|
+| four configured features: `minecraft:ore`, size 9, `discard_chance_on_air_exposure` 0, one target each | the jar's `worldgen/configured_feature/{yellorite,yellorite_deepslate,anglesite,benitoite}_ore.json` | carried to `worldgen/feature/` in 26.3's flat shape |
+| targets: yellorite -> `minecraft:stone_ore_replaceables`; deepslate -> `minecraft:deepslate_ore_replaceables`; anglesite -> `c:end_stones`; benitoite -> `c:netherracks` | the same files | the two `c:` targets become `minecraft:block_match` on `end_stone` / `netherrack` (the NeoForge tags hold exactly those blocks) |
+| placement: count 5 (yellorite), 3 (deepslate), 10 (anglesite), 10 (benitoite); `in_square`; `height_range` uniform | the jar's `worldgen/placed_feature/*.json` | carried; the three-anchor height objects resolve to the `absolute` anchor at the pin, so they are normalized to it |
+| the biome modifier appends the placed feature to `GenerationStep.Decoration.UNDERGROUND_ORES` of its biomes | `OreBiomeModifier.java:modify` | `neoforge:add_features` with `step: underground_ores` |
+| custom codecs `bigreactors:oregen_yellorite` / `oregen_anglesite` / `oregen_benitoite` | `Content.java:1396-1417` | rewritten: the pin reads no custom biome-modifier type and skips such a file with a warning |
+| anglesite's modifier also requires `BiomeTags.IS_END`, benitoite's `IS_NETHER` (yellorite's is always true) | `OreBiomeModifier.java:23-35` | the JSON biome tags are already `#minecraft:is_end` / `#minecraft:is_nether` / `#minecraft:is_overworld`, so the intersection is the tag itself |

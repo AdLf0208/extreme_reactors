@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "group": "bigreactors:reactants",
+  "ingredients": [
+    "bigreactors:blutonium_block"
+  ],
+  "result": {
+    "count": 9,
+    "id": "bigreactors:blutonium_ingot"
+  }
+}

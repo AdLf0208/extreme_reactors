@@ -11,7 +11,7 @@
 # The package is one flat `.hmod` (`horizon-mod.toml`, `src/`, `assets/`,
 # `data/`) that the launcher compiles into the game:
 #
-#   ports/tools/launcher-game.sh run bigreactors
+#   ports/tools/gh-slice.sh (hosted) bigreactors
 #
 # The End, in the void: an empty level with no ambient item entities. A stone
 # floor at y=100, air above it.
@@ -22,7 +22,9 @@
 #  B  recipes: all nine carried shaped recipes craft in a real table with their
 #     declared id and count, ingredients consumed, and two wrong-ingredient
 #     controls leave the result empty; the four graphite smelting/blasting
-#     recipes cook in a furnace and a blast furnace;
+#     recipes cook in a furnace and a blast furnace; the cyanite storage
+#     block (0.2.17) crafts from 9 cyanite ingots and unpacks to 9
+#     (SELFTEST=1 flips the compression expectation, naming result slot 200);
 #  C  loot: one of every block drops itself when broken in survival;
 #  D  reactor: the book's 3x3x3 forms, 4 ingots become 4,000 mB, the upstream
 #     trajectory (8,026 FE at t=100), 126.8 FE/t and 0.028 mB/t steady, the tap
@@ -111,6 +113,65 @@
 #     The delivered 0.2.13 package fails here: its energizerstatus id is
 #     unknown. SELFTEST=energizerstatus expects the charged display to
 #     read 0 FE.
+#  V  the turbine and the reactor's active (steam) mode (0.2.26): a 5x5x5
+#     turbine forms from its own blocks with three shafts, four blades and
+#     four iron coils; the controller switches it on and the bearing engages
+#     the inductor; a reinforced reactor with an active fluid port runs in
+#     steam mode, takes twelve water buckets and boils them; the port (set to
+#     output) pushes the steam into the turbine, whose rotor speed and FE rise
+#     from zero, and the power tap holds FE. SELFTEST=turbine expects both to
+#     stay zero (which must fail).
+#     V3b (evidence-only): a redstone port in that active reactor's shell reads
+#     its coolant (water) and vapor (steam) tanks at their settled values - the
+#     lit band at the status value and a dark control far above it, for both.
+#     SELFTEST=coolant expects the coolant band dark (which must fail).
+#  W  the reinforced turbine variant and the remaining parts (0.2.27): a 7x5x5
+#     reinforced turbine forms as variant reinforced at 2,780,000 FE (139 parts
+#     x 20,000 x 1.0) and a 50,000,000 FE/t extraction rate, against the basic
+#     turbine's 840,000 and 50,000 in the same run; a reinforced active reactor
+#     feeds it steam and its reinforced tap buffers at 50,000,000; the
+#     charging port is a part and reports 25,000 FE/t and ejects a stone to its
+#     output; a creative steam generator fills a closed 3x3x3 turbine's
+#     13,000 mB tank with no reactor at all. SELFTEST=variant expects the
+#     reinforced capacity to equal the basic one (which must fail).
+#  X  the redstone port (0.2.28, extended 0.2.29): a spinning turbine's port
+#     drives its comparator, wire and lamp from every output sensor (rotor
+#     speed, energy percentage, coolant and vapor amounts) and its input
+#     sensors drive the active switch, the bearing's inductor and the saved
+#     flow-regulator rate (signal, signal level, rising-edge augment/reduce).
+#     SELFTEST=redstone flips the port's first output assertion.
+#  AB the mod's fluid blocks and buckets: the ten world fluids are declared with
+#     their buckets (all ten bucket items are give-able in phase A); a yellorium
+#     bucket places bigreactors:yellorium on a stone face (the frame is captured
+#     in this leg), an empty bucket collects the source back, an empty bucket on
+#     stone places nothing, and every one of the ten buckets places its own fluid
+#     block.
+#     SELFTEST=fluids expects the placed fluid to be air (which must fail).
+#  AC the yellorite ore blocks: yellorite_ore and deepslate_yellorite_ore are
+#     placed and read back, then broken in survival with an iron pickaxe (the
+#     jar puts both in needs_iron_tool) and the parsed reply must hold at least
+#     one bigreactors:raw_yellorium each - the jar's
+#     alternatives[silk_touch -> the block, otherwise raw_yellorium with fortune
+#     ore_drops + explosion_decay]. The control breaks plain stone with the
+#     same pickaxe: it drops cobblestone (26.3's stone table) and no raw
+#     yellorium, so the ore assertion cannot pass vacuously.
+#     SELFTEST=ore expects the ore to drop no raw yellorium (which must fail).
+#  AD the anglesite and benitoite ore blocks: the same shape one family on -
+#     anglesite_ore and benitoite_ore are placed and read back, then broken in
+#     survival with an iron pickaxe (the jar puts both in needs_iron_tool) and
+#     the parsed reply must hold at least one bigreactors:anglesite_crystal /
+#     bigreactors:benitoite_crystal - the jar's
+#     alternatives[silk_touch -> the block, otherwise the crystal with fortune
+#     ore_drops + explosion_decay]. A second stone control drops cobblestone and
+#     no crystal.
+#     SELFTEST=ores2 expects anglesite_ore to drop no anglesite crystal (which
+#     must fail).
+#  AE ore worldgen: the four carried ore features generate in fresh chunks -
+#     the configured feature places its blob on command, and a generated
+#     overworld chunk holds yellorite and deepslate yellorite, a nether chunk
+#     benitoite and the end island anglesite.
+#     SELFTEST=worldgen expects the overworld chunk to hold no yellorite
+#     (which must fail).
 #
 # SELFTEST=1 flips the reactor's trajectory assertion; NEGATIVE=1 flips the
 # energizer's capacity assertion; PEAK_NEGATIVE=1 expects one fresh scan past the
@@ -118,9 +179,10 @@
 set -Eeuo pipefail
 export LC_ALL=C
 
-CLONE=${CLONE:-$(cd "$(dirname "$0")/../../.." && pwd)}
-PORT=$CLONE/ports/bigreactors
-PIN_BIN=$CLONE/ports/_shared/bin/horizon-11cd443
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
+PORT=${PORT:-$(dirname "$SCRIPT_DIR")}
+CLONE=${CLONE:-$(cd "$(dirname "$PORT")/.." && pwd)}
+PIN_BIN=$CLONE/ports/_shared/bin/horizon-c666da0
 CTL=${CTL:-$PIN_BIN/horizon-ctl}
 GAME=${GAME:-}
 RES=${RES:-${HORIZON_RES:-/home/adlf/Desktop/horizon/.local/horizon-client/26.3}}
@@ -220,7 +282,11 @@ launch() {
     rm -f "$SOCK"
     cd "$SCRATCH"
     ctl launch --game "$GAME" --world "$WORLD" --seed 20261105 --creative --offscreen \
-        --wait --resources "$RES" >/dev/null
+        --wait --resources "$RES" || {
+        echo "launch failed; the game log:" >&2
+        tail -n 150 "$HORIZON_HOME/logs/latest.log" >&2 2>/dev/null || true
+        return 1
+    }
     ctl wait-ready 120
     ctl wait 40
 }
@@ -240,11 +306,22 @@ arena() {
         fi
     done
     [ "$loaded" = true ] || fail "the End arena chunk never loaded"
-    end "fill 95 100 -24 146 100 24 minecraft:stone" >/dev/null
+    # x to 152: the content/loot block rows now run to x149 (0.2.22), past the
+    # old 146 edge where the loot-phase teleport stood over the void.
+    end "fill 95 100 -24 152 100 24 minecraft:stone" >/dev/null
     ctl wait 6 >/dev/null
-    end "fill 95 101 -24 146 112 24 minecraft:air" >/dev/null
+    end "fill 95 101 -24 152 112 24 minecraft:air" >/dev/null
     ctl wait 6 >/dev/null
     end "kill @e[type=!player]" >/dev/null
+    # Peaceful, so no Enderman can kill the player mid-phase: it happened twice
+    # in the loot phase (runs 49847830028, 49874995902), aborting the whole run.
+    # No phase of this mod asserts on hostile mobs or player damage.
+    ctl command "difficulty peaceful" >/dev/null
+    # The End's dragon fight keeps making dragons (`findOrCreateDragon`), and
+    # one killed the player mid-craft in run 50991255126: resistance V for the
+    # run makes the player immune to its magic. No phase asserts on player
+    # damage or health.
+    ctl command "effect give @s minecraft:resistance infinite 4 true" >/dev/null
     end "tp @s 99.5 101 1.5" >/dev/null
     ctl wait 20
     [ "$(block_name 95 100 -24)" = "minecraft:stone" ] || fail "the arena floor is not stone"
@@ -390,7 +467,7 @@ face_reactor_controller() {
     ctl look-at $CONTROLLER >/dev/null
 }
 
-launch
+launch || exit 1
 arena
 
 # Phase filter. `PHASES="G" ONLY_NEW=1` runs only the 0.2.5 review phases (G/H/I): that
@@ -417,8 +494,31 @@ BLOCKS=(
     basic_reactorglass reinforced_reactorglass
     basic_reactorchargingportfe reinforced_reactorchargingportfe
     energizercasing energizercell energizercontroller energizerstatus
+    graphite_block cyanite_block yellorium_block raw_yellorium_block blutonium_block magentite_block
+    ludicrite_block ridiculite_block inanite_block insanite_block
+    reprocessorcasing reprocessorcontroller reprocessorwasteinjector reprocessorfluidinjector
+    reprocessoroutputport reprocessorpowerport reprocessorcollector reprocessorglass
+    fluidizercasing fluidizerglass fluidizercontroller fluidizersolidinjector
+    fluidizerfluidinjector fluidizeroutputport fluidizerpowerport
+    basic_turbinecasing basic_turbineglass basic_turbinecontroller
+    basic_turbinerotorbearing basic_turbinerotorshaft basic_turbinerotorblade
+    basic_turbinefluidport_forge_active basic_turbinepowertapfe_active
+    reinforced_turbinecasing reinforced_turbineglass reinforced_turbinecontroller
+    reinforced_turbinerotorbearing reinforced_turbinerotorshaft reinforced_turbinerotorblade
+    reinforced_turbinefluidport_forge_active reinforced_turbinepowertapfe_active
+    basic_turbinechargingportfe reinforced_turbinechargingportfe
+    basic_turbineredstoneport reinforced_turbineredstoneport
+    basic_reactorredstoneport reinforced_reactorredstoneport
+    basic_turbinecreativesteamgenerator reinforced_turbinecreativesteamgenerator
+    reinforced_reactorfluidport_forge_active
+    reinforced_reactorfluidaccessport
+    reinforced_reactorcreativewatergenerator
 )
-ITEMS=(yellorium_ingot graphite_ingot)
+ITEMS=(yellorium_ingot graphite_ingot cyanite_ingot raw_yellorium blutonium_ingot magentite_ingot
+    ludicrite_ingot ridiculite_ingot inanite_ingot insanite_ingot
+    anglesite_crystal benitoite_crystal energycore
+    yellorium_bucket cyanite_bucket blutonium_bucket magentite_bucket verderium_bucket
+    rossinite_bucket cryomisi_bucket tangerium_bucket redfrigium_bucket steam_bucket)
 i=0
 for id in "${BLOCKS[@]}" "${ITEMS[@]}"; do
     ctl command "clear @s" >/dev/null
@@ -430,6 +530,24 @@ for id in "${BLOCKS[@]}" "${ITEMS[@]}"; do
 done
 echo "  $i block and item ids are give-able"
 
+# The remaining reactant metals (0.2.22) carry no crafting recipes in the jar
+# (only turbine recipes, and the turbine is not ported), so their fail-capable
+# leg is this give assertion, not a slot-200 craft. SELFTEST=reactants flips
+# the expectation to a graphite ingot, so the real ludicrite_ingot in the
+# inventory fails it by name. (SELFTEST=1 is owned by the crystal craft legs
+# in B1 this slice, following the newest-family pattern.)
+reactant_want=bigreactors:ludicrite_ingot
+if [ "${SELFTEST:-}" = reactants ]; then
+    echo "  SELFTEST: expecting a graphite ingot after giving ludicrite ingot (selftest: must fail)"
+    reactant_want=bigreactors:graphite_ingot
+fi
+ctl command "clear @s" >/dev/null
+ctl give bigreactors:ludicrite_ingot 1 >/dev/null || fail "give bigreactors:ludicrite_ingot failed"
+ctl wait 3
+reactant_got=$(inventory_count "$reactant_want")
+[ "$reactant_got" -ge 1 ] || fail "expected $reactant_want after giving ludicrite_ingot, inventory holds $(inventory_count bigreactors:ludicrite_ingot) ludicrite_ingot"
+echo "  reactant metals: ludicrite_ingot gives as $reactant_want x$reactant_got"
+
 # The power port's item id is upstream's `energizerpowerport_fe`; its block id is
 # `energizerpowerportfe` (the jar declares them differently, and its loot table
 # drops the item id).
@@ -440,10 +558,11 @@ ctl wait 3
 echo "  bigreactors:energizerpowerport_fe is give-able"
 
 # Every block stands where it is put; every block item places its block.
+# The rows hold 30 blocks each: the 0.2.24 reprocessor set wraps to a second
+# row two blocks north, still on the arena floor.
 i=0
 for id in "${BLOCKS[@]}"; do
-    x=$((120 + i))
-    place "$x" 101 "$CONTENT_Z" "bigreactors:$id"
+    place "$((120 + i % 30))" 101 "$((CONTENT_Z - 2 * (i / 30)))" "bigreactors:$id"
     i=$((i + 1))
 done
 echo "  $i blocks place and read back"
@@ -507,13 +626,13 @@ end "tp @s 117.5 101 10.5" >/dev/null
 ctl wait 4
 ctl command "gamemode survival @s" >/dev/null
 ctl wait 3
-python3 "$PORT/tools/craft_check.py" "$SOCK" "$CTL" 118 101 "$CONTENT_Z" \
+python3 "$SCRIPT_DIR/craft_check.py" "$SOCK" "$CTL" 118 101 "$CONTENT_Z" \
     || fail "the crafting-table recipe check failed"
 ctl command "gamemode creative @s" >/dev/null
 ctl command "clear @s" >/dev/null
 ctl wait 3
 
-echo "== B2: the four graphite smelting/blasting recipes =="
+echo "== B2: the graphite smelting/blasting recipes (four ingot, two coal-block storage) and the raw yellorium cooking recipes =="
 smelt() { # X Y Z BLOCK INPUT LABEL
     local x=$1 y=$2 z=$3 block=$4 input=$5 label=$6 out
     place "$x" "$y" "$z" "$block"
@@ -533,6 +652,72 @@ smelt 122 101 20 minecraft:furnace minecraft:charcoal "furnace, charcoal"
 smelt 125 101 18 minecraft:blast_furnace minecraft:coal "blast furnace, coal"
 smelt 125 101 20 minecraft:blast_furnace minecraft:charcoal "blast furnace, charcoal"
 
+# The graphite storage block (0.2.15): a coal block smelts/blasts into one
+# graphite_block (the jar's graphite_from_coalblock, cookingtime 1800).
+# SELFTEST=1 (the hosted inverted leg) and SELFTEST=graphite flip the
+# expectation to a graphite ingot, so the real graphite_block fails it.
+smelt_block() { # X Y Z BLOCK LABEL
+    local x=$1 y=$2 z=$3 block=$4 label=$5 out want n
+    want=bigreactors:graphite_block
+    if [ "${SELFTEST:-}" = graphite ]; then
+        echo "  SELFTEST: expecting $label to make a graphite ingot (selftest: must fail)"
+        want=bigreactors:graphite_ingot
+    fi
+    place "$x" "$y" "$z" "$block"
+    ctl container "$x" "$y" "$z" minecraft:coal_block 1 >/dev/null
+    ctl container "$x" "$y" "$z" minecraft:lava_bucket 1 >/dev/null
+    n=0
+    out=""
+    while [ $n -lt 12 ]; do
+        ctl wait 200 >/dev/null
+        out=$(ctl container "$x" "$y" "$z" | jq -c '[.slots[] | select(. != null) | {item, count}]')
+        if jq -e --arg i bigreactors:graphite_block '[.[] | select(.item == $i)] | length == 1' <<<"$out" >/dev/null; then
+            break
+        fi
+        n=$((n + 1))
+    done
+    echo "  $label: minecraft:coal_block -> $out (after $((200 * (n + 1))) ticks)"
+    jq -e --arg i "$want" '[.[] | select(.item == $i and .count >= 1)] | length == 1' <<<"$out" >/dev/null \
+        || fail "$label did not make $want: $out"
+    jq -e '[.[] | select(.item == "minecraft:coal_block")] | length == 0' <<<"$out" >/dev/null \
+        || fail "$label did not consume its coal block: $out"
+}
+smelt_block 128 101 18 minecraft:furnace "furnace, coal block"
+smelt_block 128 101 20 minecraft:blast_furnace "blast furnace, coal block"
+
+# The raw yellorium family (0.2.19): raw yellorium smelts/blasts into one
+# yellorium_ingot (the jar's yellorium_from_raw, cookingtime 100).
+# SELFTEST=raw flips the expectation to a graphite ingot, so the real
+# yellorium_ingot fails it.
+smelt_raw() { # X Y Z BLOCK LABEL
+    local x=$1 y=$2 z=$3 block=$4 label=$5 out want n
+    want=bigreactors:yellorium_ingot
+    if [ "${SELFTEST:-}" = raw ]; then
+        echo "  SELFTEST: expecting $label to make a graphite ingot (selftest: must fail)"
+        want=bigreactors:graphite_ingot
+    fi
+    place "$x" "$y" "$z" "$block"
+    ctl container "$x" "$y" "$z" bigreactors:raw_yellorium 1 >/dev/null
+    ctl container "$x" "$y" "$z" minecraft:lava_bucket 1 >/dev/null
+    n=0
+    out=""
+    while [ $n -lt 12 ]; do
+        ctl wait 200 >/dev/null
+        out=$(ctl container "$x" "$y" "$z" | jq -c '[.slots[] | select(. != null) | {item, count}]')
+        if jq -e --arg i bigreactors:yellorium_ingot '[.[] | select(.item == $i)] | length == 1' <<<"$out" >/dev/null; then
+            break
+        fi
+        n=$((n + 1))
+    done
+    echo "  $label: bigreactors:raw_yellorium -> $out (after $((200 * (n + 1))) ticks)"
+    jq -e --arg i "$want" '[.[] | select(.item == $i and .count >= 1)] | length == 1' <<<"$out" >/dev/null \
+        || fail "$label did not make $want: $out"
+    jq -e '[.[] | select(.item == "bigreactors:raw_yellorium")] | length == 0' <<<"$out" >/dev/null \
+        || fail "$label did not consume its raw yellorium: $out"
+}
+smelt_raw 131 101 18 minecraft:furnace "furnace, raw yellorium"
+smelt_raw 131 101 20 minecraft:blast_furnace "blast furnace, raw yellorium"
+
 # ---------------------------------------------------------------------------
 # C. Loot: every block drops itself
 # ---------------------------------------------------------------------------
@@ -545,8 +730,7 @@ ctl select minecraft:iron_pickaxe >/dev/null
 ctl wait 2
 i=0
 for id in "${BLOCKS[@]}"; do
-    x=$((120 + i))
-    place "$x" 101 "$LOOT_Z" "bigreactors:$id"
+    place "$((120 + i % 30))" 101 "$((LOOT_Z - 2 * (i / 30)))" "bigreactors:$id"
     i=$((i + 1))
 done
 place 120 101 22 bigreactors:energizerpowerportfe
@@ -555,11 +739,12 @@ end "tp @s 119.5 101 13.5" >/dev/null
 ctl wait 10
 i=0
 for id in "${BLOCKS[@]}"; do
-    x=$((120 + i))
-    end "tp @s $((x - 1)).5 101 13.5" >/dev/null
+    x=$((120 + i % 30))
+    z=$((LOOT_Z - 2 * (i / 30)))
+    end "tp @s $((x - 1)).5 101 $((z - 1)).5" >/dev/null
     ctl wait 6
-    ctl look-at-block "$x" 101 "$LOOT_Z" >/dev/null 2>&1 || true
-    reply=$(ctl break "$x" 101 "$LOOT_Z") || fail "cannot break bigreactors:$id: $reply"
+    ctl look-at-block "$x" 101 "$z" >/dev/null 2>&1 || true
+    reply=$(ctl break "$x" 101 "$z") || fail "cannot break bigreactors:$id: $reply"
     got=$(jq -r --arg d "bigreactors:$id" '.drops[$d] // 0' <<<"$reply")
     [ "$got" -ge 1 ] || fail "bigreactors:$id dropped $got of itself: $reply"
     i=$((i + 1))
@@ -580,6 +765,128 @@ echo "  ${#BLOCKS[@]} + 2 blocks each dropped their item"
 ctl command "gamemode creative @s" >/dev/null
 ctl command "clear @s" >/dev/null
 ctl wait 3
+
+# ---------------------------------------------------------------------------
+# S. Waste ejection (0.2.16): no output port -> waste stands intact while the
+# reactor burns past 2000 mB of waste; freeze the burn at insertion 100 and
+# the tank reads frozen exact; put the access port back and ejection drains
+# exactly 1000 mB per cyanite ingot into its output slot; resume and the fuel
+# falls 1:1 into waste again. SELFTEST=1 (and SELFTEST=waste) flips the
+# ingot expectation to zero here, the first SELFTEST-sensitive assertion in
+# the run, so the hosted inverted leg fails naming the observed counts.
+# ---------------------------------------------------------------------------
+echo "== S: waste ejection - blocked intact, then exactly 1000 mB per cyanite ingot =="
+S_X0=140; S_Y0=101; S_Z0=18; S_TOP=$((S_Y0 + 47))
+S_CTRL="$((S_X0 + 2)) $((S_Y0 + 1)) $S_Z0"
+S_PORT="$((S_X0 + 1)) $((S_Y0 + 1)) $((S_Z0 + 2))"
+S_TAP="$S_X0 $((S_Y0 + 1)) $((S_Z0 + 1))"
+for y in $(seq "$S_Y0" "$S_TOP"); do
+    fill_box "$S_X0" "$y" "$S_Z0" "$((S_X0 + 2))" "$y" "$((S_Z0 + 2))" bigreactors:reinforced_reactorcasing
+done
+for y in $(seq $((S_Y0 + 1)) $((S_Y0 + 46))); do
+    place "$((S_X0 + 1))" "$y" "$((S_Z0 + 1))" bigreactors:reinforced_reactorfuelrod
+done
+place "$((S_X0 + 1))" "$((S_TOP))" "$((S_Z0 + 1))" bigreactors:reinforced_reactorcontrolrod
+place $S_CTRL bigreactors:reinforced_reactorcontroller
+place $S_PORT bigreactors:reinforced_reactorsolidaccessport
+ctl wait 6
+line=$(status $S_CTRL)
+echo "  status: $line"
+case "$line" in
+    *"formed 3x48x3, 46 fuel rods, 1 control rods"*) ;;
+    *) fail "the tall reinforced reactor did not form: $line" ;;
+esac
+ # Fill all 46 rods (184 ingots) through the port, one stack at a time.
+ctl container $S_PORT bigreactors:yellorium_ingot 64 >/dev/null; ctl wait 8
+ctl container $S_PORT bigreactors:yellorium_ingot 64 >/dev/null; ctl wait 8
+ctl container $S_PORT bigreactors:yellorium_ingot 56 >/dev/null; ctl wait 8
+line=$(status $S_CTRL)
+echo "  fuelled: $line"
+[ "$(fuel_of "$line")" = 184000 ] || fail "the tall tank did not take 184 ingots: $line"
+# Blocked output: no access port in the shell at all, so nothing can eject.
+place $S_PORT bigreactors:reinforced_reactorcasing
+click_from "$((S_X0 + 3)).5" $((S_Y0 + 1)) "$((S_Z0 + 1)).5" $S_CTRL east
+line=$(status $S_CTRL)
+echo "  switched on (blocked): $line"
+[ "$(active_of "$line")" = true ] || fail "the tall reactor did not switch on: $line"
+s_fe0=$(energy_of "$line" || echo 0)
+# Poll until waste stands at or past 2000 mB with nowhere to go.
+s_wa=0; s_fa=0; s_w=0; s_f=0
+for _ in $(seq 1 40); do
+    ctl wait 200 >/dev/null
+    line=$(status $S_CTRL)
+    s_w=$(waste_of "$line"); s_f=$(fuel_of "$line")
+    echo "  blocked poll: waste $s_w, fuel $s_f, FE $(energy_of "$line" || echo '?')"
+    if [ -n "$s_w" ] && [ "$s_w" -ge 2000 ]; then
+        if [ "$s_wa" -eq 0 ]; then s_wa=$s_w; s_fa=$s_f; break; fi
+    fi
+done
+[ -n "$s_w" ] && [ "$s_w" -ge 2000 ] || fail "waste never reached 2000 mB while blocked (last $s_w): $line"
+ctl wait 200 >/dev/null
+line=$(status $S_CTRL)
+s_wb=$(waste_of "$line"); s_fb=$(fuel_of "$line")
+echo "  blocked, burning past 2000 waste: waste $s_wb (was $s_wa), fuel $s_fb (was $s_fa), FE $(energy_of "$line" || echo '?') (was $s_fe0 at switch-on)"
+[ "$s_fb" -lt "$s_fa" ] || fail "fuel stopped falling while waste stood blocked at $s_wa mB: $line"
+[ "$s_wb" -gt "$s_wa" ] || fail "waste did not keep rising while blocked: $line"
+# Freeze the burn: insertion 100 stops conversion; two reads must agree exact.
+say "bigreactors insertion $S_CTRL 100"
+ctl wait 10
+line=$(status $S_CTRL)
+[ "$(insertion_of "$line")" = 100 ] || fail "insertion 100 did not take: $line"
+s_wf=$(waste_of "$line"); s_ff=$(fuel_of "$line")
+ctl wait 30
+line=$(status $S_CTRL)
+echo "  frozen (blocked): $line"
+[ "$(waste_of "$line")" = "$s_wf" ] || fail "waste moved while frozen: $s_wf -> $(waste_of "$line")"
+[ "$(fuel_of "$line")" = "$s_ff" ] || fail "fuel moved while frozen: $s_ff -> $(fuel_of "$line")"
+[ "$s_wf" -ge 2000 ] || fail "frozen waste $s_wf mB is under the 2000 mB blocked threshold"
+# Drain the FE buffer into a tap swapped into the shell, so the resume window
+# below reads a rising buffer instead of a saturated one.
+place $S_TAP bigreactors:reinforced_reactorpowertapfe_active
+ctl wait 10
+line=$(status $S_CTRL)
+echo "  after the tap swap: $line"
+s_fe_drained=$(energy_of "$line" || echo -1)
+echo "  reactor FE after the tap took its fill: $s_fe_drained"
+# Put the access port back: ejection resumes with the burn still frozen.
+place $S_PORT bigreactors:reinforced_reactorsolidaccessport
+s_k=0; s_w_after=$s_wf
+for _ in $(seq 1 40); do
+    ctl wait 100 >/dev/null
+    line=$(status $S_CTRL)
+    pline=$(status $S_PORT)
+    s_w_after=$(waste_of "$line")
+    s_k=$(sed -nE 's/.*out bigreactors:cyanite_ingot x([0-9]+).*/\1/p' <<<"$pline")
+    [ -n "$s_k" ] || s_k=0
+    echo "  ejecting poll: waste $s_w_after, cyanite out x$s_k ($pline)"
+    if [ "$s_w_after" -lt 1000 ] && [ "$s_k" -ge 1 ]; then break; fi
+done
+echo "  frozen waste was $s_wf mB; after ejection waste $s_w_after mB with $s_k cyanite ingots in the output slot: $pline"
+s_k_expected=$s_k
+if [ "${SELFTEST:-}" = 1 ] || [ "${SELFTEST:-}" = waste ]; then
+    echo "  SELFTEST: expecting 0 cyanite ingots ejected (selftest, must fail)"
+    s_k_expected=0
+fi
+[ "$s_k" -ge 2 ] || fail "ejection produced $s_k cyanite ingots from $s_wf mB of frozen waste: $pline"
+[ $((s_wf - s_w_after)) -eq $((1000 * s_k_expected)) ] \
+    || fail "waste fell $((s_wf - s_w_after)) mB for $s_k cyanite ingots (expected exactly $((1000 * s_k_expected)) mB at the flipped expectation): reactor $line / port $pline"
+[ "$s_w_after" -lt 1000 ] || fail "waste $s_w_after mB still holds a whole ingot after quiescing: $pline"
+# Resume the burn: over 100 ticks fuel falls 1:1 into waste (no ejection:
+# the tank stays under one ingot), and the drained buffer rises again.
+say "bigreactors insertion $S_CTRL 0"
+ctl wait 6
+line=$(status $S_CTRL)
+s_f1=$(fuel_of "$line"); s_w1=$(waste_of "$line")
+s_e1=$(( $(energy_of "$line" || echo 0) + $(energy_of "$(status $S_TAP)" || echo 0) ))
+ctl wait 100
+line=$(status $S_CTRL)
+s_f2=$(fuel_of "$line"); s_w2=$(waste_of "$line")
+s_e2=$(( $(energy_of "$line" || echo 0) + $(energy_of "$(status $S_TAP)" || echo 0) ))
+echo "  resumed 100 ticks: fuel $s_f1 -> $s_f2, waste $s_w1 -> $s_w2, FE reactor+tap $s_e1 -> $s_e2: $line"
+[ "$s_f2" -lt "$s_f1" ] || fail "the reactor did not resume burning after ejection: $line"
+[ $((s_w2 - s_w1)) -eq $((s_f1 - s_f2)) ] \
+    || fail "resumed burn is not 1:1 fuel to waste: fuel $s_f1->$s_f2, waste $s_w1->$s_w2"
+[ "$s_e2" -gt "$s_e1" ] || fail "FE (reactor+tap) did not rise after resuming: $s_e1 -> $s_e2: $line"
 
 # ---------------------------------------------------------------------------
 # D. The reactor (slice 1, unchanged)
@@ -655,7 +962,7 @@ total1=$(( $(energy_of "$line" || echo 0) + $(energy_of "$(status $TAP)" || echo
 produced=$((total1 - total0))
 echo "  at t=$t1: $total1 FE total, $produced FE in $((t1 - t0)) ticks, $line"
 if [ "$SELFTEST" = 1 ]; then
-    echo "  SELFTEST: expecting a wildly wrong amount (this must fail)"
+    echo "  SELFTEST: expecting a wildly wrong amount (selftest, must fail)"
     produced=999999
 fi
 rate=$(awk -v got="$produced" -v dt="$((t1 - t0))" 'BEGIN { printf "%.2f", (dt > 0 ? got / dt : 0) }')
@@ -1377,7 +1684,7 @@ echo "  controller B: $line_b"
 rate_lo=118
 rate_hi=132
 if [ "${SELFTEST:-}" = "master-per-reactor" ]; then
-    echo "  SELFTEST=master-per-reactor: expecting the doubled rate (this must fail)"
+    echo "  SELFTEST=master-per-reactor: expecting the doubled rate (selftest: must fail)"
     rate_lo=246
     rate_hi=262
 fi
@@ -1486,7 +1793,7 @@ echo "  $line"
 k_lo=85
 k_hi=96
 if [ "${SELFTEST:-}" = "insertion" ]; then
-    echo "  SELFTEST=insertion: expecting the retracted rate (this must fail)"
+    echo "  SELFTEST=insertion: expecting the retracted rate (selftest: must fail)"
     k_lo=123
     k_hi=131
 fi
@@ -1695,7 +2002,7 @@ echo "  $line"
 l_lo=280
 l_hi=312
 if [ "${SELFTEST:-}" = "moderators" ]; then
-    echo "  SELFTEST=moderators: expecting the air-only rate (this must fail)"
+    echo "  SELFTEST=moderators: expecting the air-only rate (selftest: must fail)"
     l_lo=130
     l_hi=160
 fi
@@ -1774,7 +2081,7 @@ echo "  $line"
 m_lo=151
 m_hi=166
 if [ "${SELFTEST:-}" = "reinforced" ]; then
-    echo "  SELFTEST=reinforced: expecting the basic rate (this must fail)"
+    echo "  SELFTEST=reinforced: expecting the basic rate (selftest: must fail)"
     m_lo=118
     m_hi=132
 fi
@@ -1856,7 +2163,7 @@ echo "  $line"
 n_lo=110
 n_hi=134
 if [ "${SELFTEST:-}" = "glass" ]; then
-    echo "  SELFTEST=glass: expecting the reinforced rate (this must fail)"
+    echo "  SELFTEST=glass: expecting the reinforced rate (selftest: must fail)"
     n_lo=151
     n_hi=166
 fi
@@ -2140,7 +2447,7 @@ if [ "$O_BATTERY" = 1 ]; then
     o_delta=$((o_amt1 - o_amt0))
     o_rate=250
     if [ "${SELFTEST:-}" = "chargingports" ]; then
-        echo "  SELFTEST=chargingports: expecting the reinforced rate (this must fail)"
+        echo "  SELFTEST=chargingports: expecting the reinforced rate (selftest: must fail)"
         o_rate=25000
     fi
     echo "  $o_dt ticks: battery $o_amt0 -> $o_amt1 FE (+$o_delta; expected $((o_rate * o_dt)) at $o_rate FE/t)"
@@ -2398,7 +2705,7 @@ if [ "$P_BATTERY" = 1 ]; then
     p_dt=$((p_t1 - p_t0))
     p_rate=4294967295
     if [ "${SELFTEST:-}" = "energizerport" ]; then
-        echo "  SELFTEST=energizerport: expecting a finite 250 FE/t rate (this must fail)"
+        echo "  SELFTEST=energizerport: expecting a finite 250 FE/t rate (selftest: must fail)"
         p_rate=250
     fi
     p_expected=$((p_rate * p_dt))
@@ -2589,7 +2896,7 @@ q_dc=$(energy_of "$line" || echo -1)
 [ "$q_dc" -gt 0 ] || fail "the energizer never charged (controller reads $q_dc FE): $line"
 q_expected=$q_dc
 if [ "${SELFTEST:-}" = "energizerstatus" ]; then
-    echo "  SELFTEST=energizerstatus: expecting the charged display to read 0 FE (this must fail)"
+    echo "  SELFTEST=energizerstatus: expecting the charged display to read 0 FE (selftest: must fail)"
     q_expected=0
 fi
 [ "$q_de" -eq "$q_expected" ] \
@@ -2597,4 +2904,2002 @@ fi
 echo "  after the charge, frozen: display $q_de/683212743470724 FE, active false - exactly the controller's $q_dc FE"
 fi
 
-echo "PASS: every carried block and item is give-able and place-able, an unknown id is refused, all sixteen shaped recipes and the two shapeless glass-to-casing recycles craft with their declared id and count and consume their ingredients (two wrong-ingredient controls stay empty), the four graphite cooking recipes produce graphite, every block drops itself, the 3x3x3 reactor forms and holds the upstream 126.8 FE/t and 0.028 mB/t with a working tap and a receive face, and a 3x3x3 energizer forms at 683212743470724 FE, refuses FE while off, charges from the reactor's tap when on, pushes its FE into the reactor through its output port, scales to 27x at 5x5x5, stops pushing when switched off, and keeps its readout across an unrelated break while a broken shell is re-proven, one energizer serves two adjacent reactors, and a tick that invalidates five machines runs only the budgeted four fresh scans while a status read outside a tick still scans, a tank with room for one ingot keeps the other three of a stack in the port, a machine rebuilt smaller leaves its detached old port inert while the new one still passes FE, a two-controller machine serves each port once a tick and none while off, a two-controller reactor simulates once at ~126.8 FE/t and ~0.028 mB/t read from both controllers, insertion 50 steadies at the predicted ~90.3 FE/t with halved burn, 100 stops fuel use while stored heat radiates, 0 reproduces 126.8 FE/t, and solid moderators in the crossed cells move a 5x3x5 from the predicted air-only ~145.8 FE/t to the predicted iron ~295.4 FE/t at the same fuel burn, and the reinforced variant forms a 3x3x3 holding 810000 FE (30000 x 27 x 1.0) and steadies at the predicted ~158.5 FE/t with the same heats and burn, reactor glass panels in basic and reinforced shells form at 27 parts with unchanged capacities (216000 and 810000 FE) and the unchanged steady rates, wrong-variant glass and interior glass are refused with their exact unformed readouts, charging ports in basic and reinforced shells form at 27 parts with unchanged capacities (216000 and 810000 FE), wrong-variant charging ports are refused and restore, a stone in a charging port takes no FE and ejects to the output slot, and in the harness game a battery gains exactly 250 FE/t from a basic port and 25,000 FE/t from a reinforced port and ejects full to the output slot at exactly its capacity, an energizer with a charging port in its shell forms at 683212743470724 FE with the port counted as a part, a wrong-machine charging port and an interior charging port are refused and restore, a stone in the energizer charging port takes no FE and ejects to the output slot, and in the harness game a battery in an off energizer reads exactly 0 FE while one active tick at the uncapped gate rate fills and ejects it at exactly 600000 FE as the energizer buffer falls by exactly 600000 FE, an energizer with a status display in its shell forms at 683212743470724 FE with status displays 1, a wrong-machine reactor part in its shell and a status display in its interior are refused and restore, and the display reads exactly 0/683212743470724 FE with active false before a charge and exactly the controller's frozen energy, capacity and active state after it, while the basic 3x3x3 in the same run still makes 126.8 FE/t"
+# ---------------------------------------------------------------------------
+# T. The reprocessor (0.2.24): the jar's fixed 3x7x3 machine, one operation
+# ---------------------------------------------------------------------------
+echo "== T1: the 3x7x3 reprocessor forms with one of each part =="
+TX0=140; TY0=101; TZ0=-24
+T_CTRL="$((TX0 + 1)) $((TY0 + 3)) $((TZ0 + 2))"
+T_WASTE="$TX0 $((TY0 + 3)) $((TZ0 + 1))"
+T_FLUID="$((TX0 + 2)) $((TY0 + 3)) $((TZ0 + 1))"
+T_OUT="$((TX0 + 1)) $((TY0 + 3)) $TZ0"
+T_POWER="$TX0 $((TY0 + 2)) $((TZ0 + 1))"
+T_COLL="$((TX0 + 1)) $TY0 $((TZ0 + 1))"
+for y in $(seq "$TY0" $((TY0 + 6))); do
+    fill_box "$TX0" "$y" "$TZ0" "$((TX0 + 2))" "$y" "$((TZ0 + 2))" bigreactors:reprocessorcasing
+done
+fill_box "$((TX0 + 1))" $((TY0 + 1)) "$((TZ0 + 1))" "$((TX0 + 1))" $((TY0 + 5)) "$((TZ0 + 1))" minecraft:air
+place $T_CTRL bigreactors:reprocessorcontroller
+place $T_WASTE bigreactors:reprocessorwasteinjector
+place $T_FLUID bigreactors:reprocessorfluidinjector
+place $T_OUT bigreactors:reprocessoroutputport
+place $T_POWER bigreactors:reprocessorpowerport
+place $T_COLL bigreactors:reprocessorcollector
+ctl wait 6
+rp_active() { sed -nE 's/.* active (true|false), [0-9]+\/[0-9]+ FE.*/\1/p' <<<"$1"; }
+rp_progress() { sed -nE 's/.* progress ([0-9]+)\/40,.*/\1/p' <<<"$1"; }
+rp_fluid() { sed -nE 's/.* fluid ([^,]+), progress.*/\1/p' <<<"$1"; }
+line=$(status $T_CTRL)
+echo "  status: $line"
+case "$line" in
+    *"formed 3x7x3"*) ;;
+    *) fail "the 3x7x3 reprocessor did not form: $line" ;;
+esac
+[ "$(rp_active "$line")" = false ] || fail "a fresh reprocessor is on: $line"
+[ "$(energy_of "$line" || true)" = 0 ] || fail "a fresh reprocessor holds FE: $line"
+[ "$(rp_progress "$line")" = 0 ] || fail "a fresh reprocessor has progress: $line"
+
+echo "== T2: the controller switches the machine on =="
+click_from "$((TX0 + 1)).5" 101 "$((TZ0 + 3)).5" $T_CTRL south
+line=$(status $T_CTRL)
+echo "  $line"
+[ "$(rp_active "$line")" = true ] || fail "the controller did not switch the reprocessor on: $line"
+
+echo "== T3: a water bucket fills the machine's 5000 mB tank =="
+ctl command "clear @s" >/dev/null
+ctl give minecraft:water_bucket 1 >/dev/null
+ctl wait 3
+click_from "$((TX0 + 3)).5" 101 "$((TZ0 + 1)).5" $T_FLUID east
+line=$(status $T_CTRL)
+echo "  after the bucket: $line"
+[ "$(rp_fluid "$line")" = "minecraft:water 1000 mB" ] \
+    || fail "the fluid injector did not take the bucket: $line"
+
+echo "== T4: a reactor beside the power port charges the buffer =="
+RX0=137
+fill_box "$RX0" "$TY0" "$TZ0" "$((RX0 + 2))" $((TY0 + 2)) "$((TZ0 + 2))" bigreactors:basic_reactorcasing
+place "$RX0" "$TY0" "$TZ0" bigreactors:basic_reactorcontroller
+place "$RX0" "$TY0" "$((TZ0 + 2))" bigreactors:basic_reactorsolidaccessport
+place "$((RX0 + 1))" $((TY0 + 1)) "$((TZ0 + 1))" bigreactors:basic_reactorfuelrod
+place "$((RX0 + 1))" $((TY0 + 2)) "$((TZ0 + 1))" bigreactors:basic_reactorcontrolrod
+place "$((RX0 + 2))" $((TY0 + 2)) "$((TZ0 + 1))" bigreactors:basic_reactorpowertapfe_active
+ctl wait 6
+ctl container "$RX0" "$TY0" "$((TZ0 + 2))" bigreactors:yellorium_ingot 4 >/dev/null
+ctl wait 6
+click_from "$((RX0 - 2)).5" 101 "$((TZ0 + 1)).5" "$RX0" "$TY0" "$TZ0" west
+t_e=0
+for _ in $(seq 1 20); do
+    ctl wait 20 >/dev/null
+    pline=$(status $T_POWER)
+    t_e=$(energy_of "$pline" || echo 0)
+    [ -n "$t_e" ] && [ "$t_e" -ge 2000 ] && break
+done
+[ -n "$t_e" ] && [ "$t_e" -ge 2000 ] \
+    || fail "the power port never charged past 2000 FE (reads $t_e): $pline"
+echo "  power port: $pline"
+# Disconnect the source so the buffer only falls by what the machine spends.
+place "$((RX0 + 2))" $((TY0 + 2)) "$((TZ0 + 1))" minecraft:air
+ctl wait 6
+line=$(status $T_POWER)
+e0=$(energy_of "$line")
+echo "  buffer after disconnecting the tap: $e0 FE"
+
+echo "== T5: one waste ingot is not a recipe - no progress, no FE spent =="
+# /item replace goes through the block's container view (a mod block entity's
+# slots grow to its container's count when first used); the ctl container
+# shortcut indexes the entity's slots directly, which is empty until then.
+ctl command "item replace block $T_WASTE container.0 with bigreactors:cyanite_ingot 1" >/dev/null \
+    || fail "the waste injector refused the cyanite"
+ctl wait 50
+line=$(status $T_CTRL)
+echo "  $line"
+[ "$(rp_progress "$line")" = 0 ] || fail "a single cyanite ingot made progress: $line"
+[ "$(energy_of "$line")" = "$e0" ] || fail "the machine spent FE with no matching recipe: $line"
+case "$line" in
+    *"waste bigreactors:cyanite_ingot x1, output empty"*) ;;
+    *) fail "the waste injector did not hold one ingot with an empty output: $line" ;;
+esac
+
+echo "== T6: 2 cyanite + 1000 mB water -> 1 blutonium for exactly 1000 FE =="
+ctl command "item replace block $T_WASTE container.0 with bigreactors:cyanite_ingot 2" >/dev/null \
+    || fail "the waste injector refused the second cyanite"
+line=$(status $T_CTRL)
+out=""
+for _ in $(seq 1 30); do
+    ctl wait 10 >/dev/null
+    line=$(status $T_CTRL)
+    case "$line" in
+        *"output bigreactors:blutonium_ingot x1"*) out=bigreactors:blutonium_ingot; break ;;
+    esac
+done
+echo "  $line"
+want_out=bigreactors:blutonium_ingot
+if [ "${SELFTEST:-}" = reprocessor ]; then
+    echo "  SELFTEST=reprocessor: expecting a diamond in the output port (selftest: must fail)"
+    want_out=minecraft:diamond
+fi
+[ "$out" = "$want_out" ] || fail "the output port does not hold one $want_out: $line"
+[ "$(rp_fluid "$line")" = "empty" ] || fail "the tank is not empty after the operation: $line"
+e1=$(energy_of "$line")
+echo "  buffer $e0 -> $e1 FE: the operation spent $((e0 - e1)) (40 ticks x 25)"
+[ $((e0 - e1)) -eq 1000 ] || fail "the operation spent $((e0 - e1)) FE, not 1000: $line"
+[ "$(rp_progress "$line")" = 0 ] || fail "the operation did not reset its progress: $line"
+case "$line" in
+    *"waste empty, output bigreactors:blutonium_ingot x1"*) ;;
+    *) fail "the operation did not consume the waste" ;;
+esac
+
+# U. The fluidizer (0.2.25): the jar's 3..16 box, the solid and mixing rows
+# ---------------------------------------------------------------------------
+echo "== U0: a standalone fluid injector holds a water bucket =="
+F_INJ0="150 101 8"
+place 150 101 8 bigreactors:fluidizerfluidinjector
+ctl command "clear @s" >/dev/null
+ctl give minecraft:water_bucket 1 >/dev/null
+ctl wait 3
+click_from 150.5 101 9.5 150 101 8 south
+line=$(status 150 101 8)
+echo "  $line"
+case "$line" in
+    *"minecraft:water 1000 mB"*) ;;
+    *) fail "the fluid injector did not take the bucket: $line" ;;
+esac
+end "setblock 150 101 8 minecraft:air" >/dev/null
+ctl wait 3
+
+echo "== U1: the 5x5x5 fluidizer forms with one solid injector =="
+FX0=145; FY0=101; FZ0=4
+F_CTRL="$((FX0 + 2)) $((FY0 + 2)) $((FZ0 + 4))"
+F_SOLID1="$((FX0 + 2)) $FY0 $((FZ0 + 2))"
+F_SOLID2="$((FX0 + 2)) $((FY0 + 4)) $((FZ0 + 2))"
+F_OUT="$FX0 $((FY0 + 2)) $((FZ0 + 2))"
+F_POWER="$((FX0 + 4)) $((FY0 + 1)) $((FZ0 + 1))"
+for y in $(seq "$FY0" $((FY0 + 4))); do
+    fill_box "$FX0" "$y" "$FZ0" "$((FX0 + 4))" "$y" "$((FZ0 + 4))" bigreactors:fluidizercasing
+done
+fill_box "$((FX0 + 1))" $((FY0 + 1)) "$((FZ0 + 1))" "$((FX0 + 3))" $((FY0 + 3)) "$((FZ0 + 3))" minecraft:air
+place $F_CTRL bigreactors:fluidizercontroller
+place $F_SOLID1 bigreactors:fluidizersolidinjector
+place $F_OUT bigreactors:fluidizeroutputport
+place $F_POWER bigreactors:fluidizerpowerport
+ctl wait 6
+fp_active() { sed -nE 's/.* active (true|false), [0-9]+\/[0-9]+ FE.*/\1/p' <<<"$1"; }
+fp_fluid() { sed -nE 's/.* fluid ([^,]+), progress.*/\1/p' <<<"$1"; }
+fp_progress() { sed -nE 's/.* progress ([0-9]+)\/[0-9]+,.*/\1/p' <<<"$1"; }
+line=$(status $F_CTRL)
+echo "  status: $line"
+case "$line" in
+    *"formed 5x5x5"*) ;;
+    *) fail "the 5x5x5 fluidizer did not form: $line" ;;
+esac
+case "$line" in
+    *"injectors solid,"*) ;;
+    *) fail "the fluidizer does not read one solid injector: $line" ;;
+esac
+[ "$(fp_active "$line")" = false ] || fail "a fresh fluidizer is on: $line"
+[ "$(energy_of "$line" || true)" = 0 ] || fail "a fresh fluidizer holds FE: $line"
+[ "$(fp_fluid "$line")" = empty ] || fail "a fresh fluidizer holds fluid: $line"
+[ "$(fp_progress "$line")" = 0 ] || fail "a fresh fluidizer has progress: $line"
+
+echo "== U2: the controller switches the machine on =="
+click_from "$((FX0 + 2)).5" 101 "$((FZ0 + 5)).5" $F_CTRL south
+line=$(status $F_CTRL)
+echo "  $line"
+[ "$(fp_active "$line")" = true ] || fail "the controller did not switch the fluidizer on: $line"
+# The one frame of this leg: the fluidizer's south face from the standing spot,
+# read-open after the hosted run (e2e-shots artifact), then deleted.
+SHOT_DIR=${SHOT_DIR:-$SCRATCH/shots}
+mkdir -p "$SHOT_DIR"
+ctl screenshot "$SHOT_DIR/fluidizer.png" >/dev/null 2>&1 \
+    || fail "the screenshot failed (offscreen renderer): $SHOT_DIR/fluidizer.png"
+echo "  shot: $SHOT_DIR/fluidizer.png (the fluidizer's south face: casing shell, controller with its face)"
+
+echo "== U3: a reactor beside the power port charges the buffer =="
+RX0=150
+fill_box "$RX0" "$FY0" "$FZ0" "$((RX0 + 2))" $((FY0 + 2)) "$((FZ0 + 2))" bigreactors:basic_reactorcasing
+place "$((RX0 + 1))" "$FY0" "$FZ0" bigreactors:basic_reactorcontroller
+place "$((RX0 + 1))" "$FY0" "$((FZ0 + 2))" bigreactors:basic_reactorsolidaccessport
+place "$((RX0 + 1))" $((FY0 + 1)) "$((FZ0 + 1))" bigreactors:basic_reactorfuelrod
+place "$((RX0 + 1))" $((FY0 + 2)) "$((FZ0 + 1))" bigreactors:basic_reactorcontrolrod
+place "$RX0" $((FY0 + 1)) "$((FZ0 + 1))" bigreactors:basic_reactorpowertapfe_active
+ctl wait 6
+ctl container "$((RX0 + 1))" "$FY0" "$((FZ0 + 2))" bigreactors:yellorium_ingot 4 >/dev/null
+ctl wait 6
+click_from "$((RX0 + 1)).5" 101 "$((FZ0 - 1)).5" "$((RX0 + 1))" "$FY0" "$FZ0" north
+charge_fluidizer() { # charge_fluidizer MIN
+    local _e=0 _line=
+    for _ in $(seq 1 20); do
+        ctl wait 20 >/dev/null
+        _line=$(status $F_POWER)
+        _e=$(energy_of "$_line" || echo 0)
+        [ -n "$_e" ] && [ "$_e" -ge "$1" ] && break
+    done
+    [ -n "$_e" ] && [ "$_e" -ge "$1" ] \
+        || fail "the power port never charged past $1 FE (reads $_e): $_line"
+    echo "  power port: $_line"
+}
+charge_fluidizer 2000
+# Disconnect the source so the buffer only falls by what the machine spends.
+place "$RX0" $((FY0 + 1)) "$((FZ0 + 1))" minecraft:air
+ctl wait 6
+line=$(status $F_CTRL)
+e0=$(energy_of "$line")
+echo "  buffer after disconnecting the tap: $e0 FE"
+
+echo "== U4: one cyanite ingot makes 1000 mB for exactly 1000 FE =="
+ctl command "item replace block $F_SOLID1 container.0 with bigreactors:cyanite_ingot 1" >/dev/null \
+    || fail "the solid injector refused the cyanite"
+line=""
+for _ in $(seq 1 30); do
+    ctl wait 10 >/dev/null
+    line=$(status $F_CTRL)
+    case "$line" in
+        *"fluid bigreactors:cyanite 1000 mB"*) break ;;
+    esac
+done
+echo "  $line"
+[ "$(fp_fluid "$line")" = "bigreactors:cyanite 1000 mB" ] || fail "the solid row did not make 1000 mB: $line"
+e1=$(energy_of "$line")
+echo "  buffer $e0 -> $e1 FE: the operation spent $((e0 - e1)) (40 ticks x 25)"
+[ $((e0 - e1)) -eq 1000 ] || fail "the operation spent $((e0 - e1)) FE, not 1000: $line"
+[ "$(fp_progress "$line")" = 0 ] || fail "the operation did not reset its progress: $line"
+line=$(status $F_SOLID1)
+echo "  $line"
+case "$line" in
+    *": empty,"*) ;;
+    *) fail "the solid injector did not consume the ingot: $line" ;;
+esac
+
+echo "== U5: a cyanite block makes 9000 mB for exactly 9000 FE =="
+place "$RX0" $((FY0 + 1)) "$((FZ0 + 1))" bigreactors:basic_reactorpowertapfe_active
+charge_fluidizer 12000
+place "$RX0" $((FY0 + 1)) "$((FZ0 + 1))" minecraft:air
+ctl wait 6
+line=$(status $F_CTRL)
+e1=$(energy_of "$line")
+echo "  buffer after disconnecting the tap: $e1 FE"
+ctl command "item replace block $F_SOLID1 container.0 with bigreactors:cyanite_block 1" >/dev/null \
+    || fail "the solid injector refused the cyanite block"
+line=""
+for _ in $(seq 1 30); do
+    ctl wait 10 >/dev/null
+    line=$(status $F_CTRL)
+    case "$line" in
+        *"fluid bigreactors:cyanite 10000 mB"*) break ;;
+    esac
+done
+echo "  $line"
+[ "$(fp_fluid "$line")" = "bigreactors:cyanite 10000 mB" ] \
+    || fail "the block row did not make 9000 mB on top of the 1000: $line"
+e2=$(energy_of "$line")
+echo "  buffer $e1 -> $e2 FE: the block operation spent $((e1 - e2)) (40 ticks x 225)"
+[ $((e1 - e2)) -eq 9000 ] || fail "the block operation spent $((e1 - e2)) FE, not 9000: $line"
+
+echo "== U6: two solid injectors run the mixing row: yellorium + blutonium -> 2000 mB verderium =="
+# A fresh controller: the tank and the buffer start empty again (the block is
+# broken and placed, so its block entity compound is new).
+end "setblock $F_CTRL minecraft:air" >/dev/null
+ctl wait 3
+place $F_CTRL bigreactors:fluidizercontroller
+place $F_SOLID2 bigreactors:fluidizersolidinjector
+ctl wait 6
+line=$(status $F_CTRL)
+echo "  $line"
+case "$line" in
+    *"injectors solid mixing,"*) ;;
+    *) fail "two solid injectors do not read as the mixing machine: $line" ;;
+esac
+[ "$(fp_fluid "$line")" = empty ] || fail "the fresh controller is not empty: $line"
+echo "== U6a: with no FE the operation pauses - no progress, no fluid =="
+click_from "$((FX0 + 2)).5" 101 "$((FZ0 + 5)).5" $F_CTRL south
+ctl command "item replace block $F_SOLID1 container.0 with bigreactors:yellorium_ingot 1" >/dev/null \
+    || fail "the solid injector refused the yellorium"
+ctl wait 40
+line=$(status $F_CTRL)
+echo "  $line"
+[ "$(fp_active "$line")" = true ] || fail "the controller did not switch the fluidizer on: $line"
+[ "$(fp_progress "$line")" = 0 ] || fail "an unpowered fluidizer made progress: $line"
+[ "$(fp_fluid "$line")" = empty ] || fail "an unpowered fluidizer made fluid: $line"
+echo "== U6b: the mixing operation spends exactly 4000 FE =="
+place "$RX0" $((FY0 + 1)) "$((FZ0 + 1))" bigreactors:basic_reactorpowertapfe_active
+charge_fluidizer 6000
+place "$RX0" $((FY0 + 1)) "$((FZ0 + 1))" minecraft:air
+ctl wait 6
+line=$(status $F_CTRL)
+e3=$(energy_of "$line")
+echo "  buffer after disconnecting the tap: $e3 FE"
+ctl command "item replace block $F_SOLID2 container.0 with bigreactors:blutonium_ingot 1" >/dev/null \
+    || fail "the second solid injector refused the blutonium"
+line=""
+for _ in $(seq 1 40); do
+    ctl wait 10 >/dev/null
+    line=$(status $F_CTRL)
+    case "$line" in
+        *"fluid bigreactors:verderium 2000 mB"*) break ;;
+    esac
+done
+echo "  $line"
+[ "$(fp_fluid "$line")" = "bigreactors:verderium 2000 mB" ] || fail "the mixing row did not make 2000 mB: $line"
+e4=$(energy_of "$line")
+echo "  buffer $e3 -> $e4 FE: the mixing operation spent $((e3 - e4)) (80 ticks x 50)"
+[ $((e3 - e4)) -eq 4000 ] || fail "the mixing operation spent $((e3 - e4)) FE, not 4000: $line"
+[ "$(status $F_SOLID1 | sed -nE 's/.*: ([^,]+), t=.*/\1/p')" = "empty" ] || fail "the first injector kept its item"
+[ "$(status $F_SOLID2 | sed -nE 's/.*: ([^,]+), t=.*/\1/p')" = "empty" ] || fail "the second injector kept its item"
+
+echo "== U7: a solid and a fluid injector together do not form =="
+place "$((FX0 + 1))" "$((FY0 + 4))" "$((FZ0 + 2))" bigreactors:fluidizerfluidinjector
+line=$(status $F_CTRL)
+echo "  $line"
+case "$line" in
+    *"not formed"*"injector"*) ;;
+    *) fail "a mixed injector pair formed: $line" ;;
+esac
+place "$((FX0 + 1))" "$((FY0 + 4))" "$((FZ0 + 2))" bigreactors:fluidizercasing
+line=$(status $F_CTRL)
+case "$line" in
+    *"formed 5x5x5"*) ;;
+    *) fail "the fluidizer did not re-form after the fluid injector was removed: $line" ;;
+esac
+
+# ---------------------------------------------------------------------------
+# V. The turbine and the reactor's active (steam) mode (0.2.26)
+# ---------------------------------------------------------------------------
+echo "== V1: a 5x5x5 turbine forms with three shafts, four blades and four iron coils =="
+TX0=133; TY0=101; TZ0=0
+T_CTRL="$((TX0 + 2)) $((TY0 + 1)) $((TZ0 + 4))"
+T_BEARING="$((TX0 + 4)) $((TY0 + 2)) $((TZ0 + 2))"
+T_POWER="$((TX0 + 2)) $((TY0 + 3)) $((TZ0 + 4))"
+T_FLUID="$TX0 $TY0 $TZ0"
+T_SHAFT1="$((TX0 + 3)) $((TY0 + 2)) $((TZ0 + 2))"
+T_SHAFT2="$((TX0 + 2)) $((TY0 + 2)) $((TZ0 + 2))"
+T_SHAFT3="$((TX0 + 1)) $((TY0 + 2)) $((TZ0 + 2))"
+VX0=$((TX0 - 3)); VY0=$TY0; VZ0=$TZ0
+V_CTRL="$((VX0 + 1)) $((VY0 + 1)) $((VZ0 + 2))"
+V_PORT="$((VX0 + 2)) $VY0 $VZ0"
+V_ACCESS="$((VX0 + 1)) $((VY0 + 1)) $VZ0"
+V_CONTROL_ROD="$((VX0 + 1)) $((VY0 + 2)) $((VZ0 + 1))"
+V_FUEL_ROD="$((VX0 + 1)) $((VY0 + 1)) $((VZ0 + 1))"
+tb_speed() { sed -nE 's/.* speed ([0-9.]+), rotor energy.*/\1/p' <<<"$1"; }
+tb_rotor() { sed -nE 's/.* rotor energy ([0-9.]+),.*/\1/p' <<<"$1"; }
+tb_steam() { sed -nE 's/.* FE, steam ([0-9]+), water.*/\1/p' <<<"$1"; }
+tb_water() { sed -nE 's/.* FE, steam [0-9]+, water ([0-9]+),.*/\1/p' <<<"$1"; }
+tb_inductor() { sed -nE 's/.* inductor (true|false), active.*/\1/p' <<<"$1"; }
+positive() { awk -v v="$1" 'BEGIN { exit !(v > 0) }'; }
+for y in $(seq "$TY0" $((TY0 + 4))); do
+    fill_box "$TX0" "$y" "$TZ0" "$((TX0 + 4))" "$y" "$((TZ0 + 4))" bigreactors:basic_turbinecasing
+done
+fill_box "$((TX0 + 1))" $((TY0 + 1)) "$((TZ0 + 1))" "$((TX0 + 3))" $((TY0 + 3)) "$((TZ0 + 3))" minecraft:air
+place $T_FLUID bigreactors:basic_turbinefluidport_forge_active
+place $T_BEARING bigreactors:basic_turbinerotorbearing
+place $T_CTRL bigreactors:basic_turbinecontroller
+place $T_POWER bigreactors:basic_turbinepowertapfe_active
+place $T_SHAFT1 bigreactors:basic_turbinerotorshaft
+place $T_SHAFT2 bigreactors:basic_turbinerotorshaft
+place $T_SHAFT3 bigreactors:basic_turbinerotorshaft
+for at in "$((TX0 + 3)) $((TY0 + 3)) $((TZ0 + 2))" "$((TX0 + 3)) $((TY0 + 1)) $((TZ0 + 2))" \
+          "$((TX0 + 3)) $((TY0 + 2)) $((TZ0 + 1))" "$((TX0 + 3)) $((TY0 + 2)) $((TZ0 + 3))"; do
+    place $at bigreactors:basic_turbinerotorblade
+done
+for at in "$((TX0 + 2)) $((TY0 + 3)) $((TZ0 + 2))" "$((TX0 + 2)) $((TY0 + 1)) $((TZ0 + 2))" \
+          "$((TX0 + 2)) $((TY0 + 2)) $((TZ0 + 1))" "$((TX0 + 2)) $((TY0 + 2)) $((TZ0 + 3))"; do
+    place $at minecraft:iron_block
+done
+ctl wait 8
+line=$(status $T_CTRL)
+echo "  $line"
+case "$line" in
+    *"formed 5x5x5, 3 shafts, 4 blades, 4 coils"*) ;;
+    *) fail "the 5x5x5 turbine did not form with its rotor and coils: $line" ;;
+esac
+[ "$(tb_speed "$line")" = 0.0 ] || fail "a fresh turbine's rotor turns: $line"
+[ "$(energy_of "$line" || true)" = 0 ] || fail "a fresh turbine holds FE: $line"
+[ "$(active_of "$line")" = false ] || fail "a fresh turbine is on: $line"
+[ "$(tb_inductor "$line")" = false ] || fail "a fresh turbine's inductor is engaged: $line"
+
+echo "== V2: the controller switches it on and the bearing engages the inductor =="
+ctl command "clear @s" >/dev/null
+click_from "$((TX0 + 2)).5" 101 "$((TZ0 + 5)).5" $T_CTRL south
+line=$(status $T_CTRL)
+echo "  $line"
+[ "$(active_of "$line")" = true ] || fail "the controller did not switch the turbine on: $line"
+SHOT_DIR=${SHOT_DIR:-$SCRATCH/shots}
+mkdir -p "$SHOT_DIR"
+ctl screenshot "$SHOT_DIR/turbine.png" >/dev/null 2>&1 \
+    || fail "the screenshot failed (offscreen renderer): $SHOT_DIR/turbine.png"
+echo "  shot: $SHOT_DIR/turbine.png (the turbine's south face: controller and power tap)"
+bearing_click() {
+    click_from "$((TX0 + 5)).5" 101 "$((TZ0 + 2)).5" $T_BEARING east
+    ctl wait 2
+    echo "  bearing click action bar: $(ctl messages 10 | jq -c '.actionbar')"
+    echo "  bearing: $(status $T_BEARING)"
+}
+bearing_click
+line=$(status $T_CTRL)
+echo "  $line"
+if [ "$(tb_inductor "$line")" != true ]; then
+    echo "  the first bearing click did not engage the inductor; one retry"
+    bearing_click
+    line=$(status $T_CTRL)
+    echo "  $line"
+fi
+[ "$(tb_inductor "$line")" = true ] || fail "the bearing did not engage the inductor: $line"
+
+echo "== V3: the active reactor fills its steam tank =="
+for y in $(seq "$VY0" $((VY0 + 2))); do
+    fill_box "$VX0" "$y" "$VZ0" "$((VX0 + 2))" "$y" "$((VZ0 + 2))" bigreactors:reinforced_reactorcasing
+done
+place $V_CTRL bigreactors:reinforced_reactorcontroller
+place $V_ACCESS bigreactors:reinforced_reactorsolidaccessport
+place $V_PORT bigreactors:reinforced_reactorfluidport_forge_active
+place $V_CONTROL_ROD bigreactors:reinforced_reactorcontrolrod
+place $V_FUEL_ROD bigreactors:reinforced_reactorfuelrod
+ctl wait 6
+line=$(status $V_CTRL)
+echo "  $line"
+case "$line" in
+    *"formed 3x3x3"*"mode active"*) ;;
+    *) fail "the 3x3x3 reactor with a fluid port did not form as an active (steam) reactor: $line" ;;
+esac
+ctl container $V_ACCESS bigreactors:yellorium_ingot 4 >/dev/null
+ctl wait 6
+for _ in $(seq 1 12); do
+    ctl command "clear @s" >/dev/null
+    ctl give minecraft:water_bucket 1 >/dev/null
+    ctl wait 3
+    click_from 132.5 101 -0.5 $V_PORT north
+done
+line=$(status $V_CTRL)
+echo "  $line"
+v_water=$(sed -nE 's/.* water ([0-9]+), steam.*/\1/p' <<<"$line")
+[ "${v_water:-0}" -ge 12000 ] || fail "the reactor did not take the twelve water buckets: $line"
+ctl command "clear @s" >/dev/null
+click_from 131.5 101 3.5 $V_CTRL south
+line=""
+for _ in $(seq 1 60); do
+    ctl wait 10 >/dev/null
+    line=$(status $V_CTRL)
+    v_steam=$(sed -nE 's/.* steam ([0-9]+), mode.*/\1/p' <<<"$line")
+    [ "${v_steam:-0}" -gt 0 ] && break
+done
+echo "  $line"
+v_steam=$(sed -nE 's/.* steam ([0-9]+), mode.*/\1/p' <<<"$line")
+[ "${v_steam:-0}" -gt 0 ] || fail "the active reactor made no steam: $line"
+
+echo "== V3b: the active reactor's redstone port reads its coolant and vapor tanks =="
+# The reactor's coolant (liquid) and vapor (gas) outputs are 0 in a passive
+# reactor and the tanks in an active one; the two tanks share one capacity
+# (parts x 1000 mB), so topping the water up until the pool stops growing
+# settles them exactly (no room left to boil). The port goes in a free shell
+# cell of the same formed reactor, with a comparator, wire and lamp to its west
+# (the Y phases' rig). SELFTEST=coolant flips the coolant band (it must fail).
+V_RPORT="$VX0 $((VY0 + 1)) $((VZ0 + 1))"
+V_RCOMP="$((VX0 - 1)) $((VY0 + 1)) $((VZ0 + 1))"
+V_RWIRE="$((VX0 - 2)) $((VY0 + 1)) $((VZ0 + 1))"
+V_RLAMP="$((VX0 - 3)) $((VY0 + 1)) $((VZ0 + 1))"
+v_coolant() { sed -nE 's/.* water ([0-9]+), steam.*/\1/p' <<<"$1"; }
+v_vapor() { sed -nE 's/.* steam ([0-9]+), mode.*/\1/p' <<<"$1"; }
+# rs_state lives in the X section below; this phase runs before it.
+v_rs_state() { ctl block "$1" "$2" "$3" | jq -r '.state // empty'; }
+fill_box "$((VX0 - 3))" $VY0 "$((VZ0 + 1))" "$((VX0 - 1))" $VY0 "$((VZ0 + 1))" minecraft:stone
+place $V_RPORT bigreactors:reinforced_reactorredstoneport
+end "setblock $V_RCOMP minecraft:comparator[facing=east,mode=compare,powered=false]" >/dev/null
+end "setblock $V_RWIRE minecraft:redstone_wire" >/dev/null
+end "setblock $V_RLAMP minecraft:redstone_lamp" >/dev/null
+ctl wait 8
+line=$(status $V_CTRL)
+echo "  with a redstone port in the shell: $line"
+case "$line" in
+    *"formed 3x3x3"*) ;;
+    *) fail "the active reactor did not form with a redstone port: $line" ;;
+esac
+say "bigreactors insertion $V_CTRL 100"
+ctl wait 6
+# Top the water up until the shared pool stops growing: then nothing boils.
+prev_total=-1
+for _ in $(seq 1 40); do
+    line=$(status $V_CTRL)
+    w=$(v_coolant "$line"); s=$(v_vapor "$line")
+    total=$(( ${w:-0} + ${s:-0} ))
+    [ "$total" = "$prev_total" ] && break
+    prev_total=$total
+    ctl command "clear @s" >/dev/null
+    ctl give minecraft:water_bucket 1 >/dev/null
+    ctl wait 3
+    click_from 132.5 101 -0.5 $V_PORT north
+done
+echo "  topped-up tanks: $line"
+prev_w=""; prev_s=""; settled=0
+for _ in $(seq 1 60); do
+    ctl wait 20 >/dev/null
+    line=$(status $V_CTRL)
+    w=$(v_coolant "$line"); s=$(v_vapor "$line")
+    if [ -n "$w" ] && [ "$w" = "$prev_w" ] && [ "$s" = "$prev_s" ]; then settled=1; break; fi
+    prev_w=$w; prev_s=$s
+done
+echo "  settled tanks: $line"
+[ "$settled" = 1 ] || fail "the active reactor's tanks never settled: $line"
+w=${w:-0}; s=${s:-0}
+[ "$w" -gt 0 ] || fail "the coolant tank is empty after the top-up: $line"
+# One band read per tank: the exact status value lit, a value 1,000 above dark.
+for pair in "outputCoolantAmount:$w" "outputVaporAmount:$s"; do
+    sensor=${pair%%:*}; value=${pair##*:}
+    say "bigreactors redstone $V_RPORT $sensor ActiveWhileBetween $value $value"
+    ctl wait 6
+    wire=$(v_rs_state $V_RWIRE); lamp=$(v_rs_state $V_RLAMP)
+    echo "  $sensor $value between $value..$value: wire $wire lamp $lamp"
+    if [ "${SELFTEST:-}" = coolant ] && [ "$sensor" = outputCoolantAmount ]; then
+        echo "  SELFTEST: expecting the coolant band to be dark (selftest: must fail)"
+        case "$wire" in *"power=0"*) ;; *) fail "SELFTEST: the coolant sensor drove the wire ($wire), as it must" ;; esac
+    else
+        case "$wire" in *"power=15"*) ;; *) fail "the $sensor sensor does not read the $value mB the status shows: $wire" ;; esac
+        case "$lamp" in *"lit=true"*) ;; *) fail "the $sensor sensor did not light the lamp: $lamp" ;; esac
+    fi
+    say "bigreactors redstone $V_RPORT $sensor ActiveWhileAbove $((value + 1000))"
+    ctl wait 6
+    wire=$(v_rs_state $V_RWIRE)
+    echo "  $sensor above $((value + 1000)): wire $wire"
+    case "$wire" in *"power=0"*) ;; *) fail "the $sensor sensor reads above the status value: $wire" ;; esac
+done
+
+echo "== V4: with the reactor port still input, no steam reaches the turbine =="
+line=$(status $T_CTRL)
+echo "  $line"
+[ "$(tb_steam "$line")" = 0 ] || fail "the turbine took steam before the reactor port was set to output: $line"
+[ "$(tb_speed "$line")" = 0.0 ] || fail "the turbine turned without steam: $line"
+
+echo "== V5: the reactor's port pushes steam into the turbine: rotor speed and FE rise =="
+t0=$(status $T_CTRL)
+s0=$(tb_speed "$t0"); e0=$(energy_of "$t0")
+ctl command "clear @s" >/dev/null
+click_from 132.5 101 -0.5 $V_PORT north
+line=$(status $V_PORT)
+echo "  reactor fluid port: $line"
+[ "$(direction_of "$line")" = output ] || fail "the reactor fluid port did not switch to output: $line"
+line=""
+for _ in $(seq 1 60); do
+    ctl wait 10 >/dev/null
+    line=$(status $T_CTRL)
+    positive "$(tb_speed "$line")" && break
+done
+echo "  turbine after the steam push: $line"
+line=""; pline=""
+for _ in $(seq 1 60); do
+    ctl wait 10 >/dev/null
+    line=$(status $T_CTRL)
+    pline=$(status $T_POWER)
+    pt=$(energy_of "$pline" || true)
+    [ "${pt:-0}" -gt 0 ] && break
+done
+sp=$(tb_speed "$line"); w1=$(tb_water "$line"); pt=$(energy_of "$pline" || true)
+echo "  turbine before: speed $s0, $e0 FE; after: speed $sp, rotor energy $(tb_rotor "$line"), water $w1: $line"
+echo "  power tap: $pline"
+echo "  reactor after the steam push: $(status $V_CTRL)"
+if [ "${SELFTEST:-}" = turbine ]; then
+    echo "  SELFTEST: expecting the rotor speed to stay 0 (selftest: must fail)"
+    [ "$sp" = 0.0 ] || fail "SELFTEST: the rotor turned ($sp), as it must"
+else
+    positive "$sp" || fail "the rotor did not turn on the reactor's steam: $line"
+fi
+if [ "${SELFTEST:-}" = turbine ]; then
+    echo "  SELFTEST: expecting 0 FE in the power tap (selftest: must fail)"
+    [ "${pt:-0}" -eq 0 ] || fail "SELFTEST: the inductor made $pt FE, as it must"
+else
+    [ "${pt:-0}" -gt 0 ] || fail "the engaged inductor made no FE: $pline"
+fi
+[ "${w1:-0}" -gt 0 ] || fail "no steam was consumed (the water tank is empty): $line"
+
+# ---------------------------------------------------------------------------
+# W. The reinforced turbine variant and the remaining parts (0.2.27)
+# ---------------------------------------------------------------------------
+tb_variant() { sed -nE 's/.* variant ([a-z]+), max extraction.*/\1/p' <<<"$1"; }
+tb_maxrate() { sed -nE 's/.* max extraction ([0-9]+) FE\/t,.*/\1/p' <<<"$1"; }
+tb_capacity() { sed -nE 's/.* ([0-9]+)\/([0-9]+) FE, steam.*/\2/p' <<<"$1"; }
+tb_steam() { sed -nE 's/.* FE, steam ([0-9]+), water.*/\1/p' <<<"$1"; }
+
+echo "== W1: a 7x5x5 reinforced turbine forms at its own capacity and extraction rate =="
+WX0=141; WY0=101; WZ0=-12
+W_CTRL="$((WX0 + 3)) $WY0 $((WZ0 + 4))"
+W_POWER="$((WX0 + 3)) $((WY0 + 1)) $((WZ0 + 4))"
+W_BEARING="$((WX0 + 6)) $((WY0 + 2)) $((WZ0 + 2))"
+W_FLUID="$WX0 $WY0 $((WZ0 + 2))"
+W_CHARGE="$((WX0 + 6)) $((WY0 + 1)) $((WZ0 + 2))"
+WRX0=138; WRZ0=-10
+W_RCTRL="$((WRX0 + 1)) $((WY0 + 1)) $((WRZ0 + 2))"
+W_RACCESS="$((WRX0 + 1)) $((WY0 + 1)) $WRZ0"
+W_RPORT="$((WRX0 + 2)) $WY0 $WRZ0"
+W_RCONTROL="$((WRX0 + 1)) $((WY0 + 2)) $((WRZ0 + 1))"
+W_RFUEL="$((WRX0 + 1)) $((WY0 + 1)) $((WRZ0 + 1))"
+# The earlier phases are done with this corner of the arena: clear it first.
+fill_box "$WX0" "$WY0" "$WZ0" "$((WX0 + 6))" "$((WY0 + 4))" "$((WZ0 + 4))" minecraft:air
+fill_box "$WRX0" "$WY0" "$WRZ0" "$((WRX0 + 2))" "$((WY0 + 2))" "$((WRZ0 + 2))" minecraft:air
+for y in $(seq "$WY0" $((WY0 + 4))); do
+    fill_box "$WX0" "$y" "$WZ0" "$((WX0 + 6))" "$y" "$((WZ0 + 4))" bigreactors:reinforced_turbinecasing
+done
+fill_box "$((WX0 + 1))" "$((WY0 + 1))" "$((WZ0 + 1))" "$((WX0 + 5))" "$((WY0 + 3))" "$((WZ0 + 3))" minecraft:air
+place $W_FLUID bigreactors:reinforced_turbinefluidport_forge_active
+place $W_BEARING bigreactors:reinforced_turbinerotorbearing
+place $W_CTRL bigreactors:reinforced_turbinecontroller
+place $W_POWER bigreactors:reinforced_turbinepowertapfe_active
+place $W_CHARGE bigreactors:reinforced_turbinechargingportfe
+for x in $(seq $((WX0 + 5)) -1 $((WX0 + 1))); do
+    place "$x" "$((WY0 + 2))" "$((WZ0 + 2))" bigreactors:reinforced_turbinerotorshaft
+done
+for at in "$((WX0 + 5)) $((WY0 + 3)) $((WZ0 + 2))" "$((WX0 + 5)) $((WY0 + 1)) $((WZ0 + 2))" \
+          "$((WX0 + 5)) $((WY0 + 2)) $((WZ0 + 1))" "$((WX0 + 5)) $((WY0 + 2)) $((WZ0 + 3))"; do
+    place $at bigreactors:reinforced_turbinerotorblade
+done
+for at in "$((WX0 + 4)) $((WY0 + 3)) $((WZ0 + 2))" "$((WX0 + 4)) $((WY0 + 1)) $((WZ0 + 2))" \
+          "$((WX0 + 4)) $((WY0 + 2)) $((WZ0 + 1))" "$((WX0 + 4)) $((WY0 + 2)) $((WZ0 + 3))"; do
+    place $at minecraft:iron_block
+done
+ctl wait 8
+wline=$(status $W_CTRL)
+echo "  $wline"
+case "$wline" in
+    *"formed 7x5x5"*) ;;
+    *) fail "the 7x5x5 reinforced turbine did not form: $wline" ;;
+esac
+w_variant=$(tb_variant "$wline")
+w_cap=$(tb_capacity "$wline")
+w_max=$(tb_maxrate "$wline")
+echo "  variant $w_variant, capacity $w_cap FE, max extraction $w_max FE/t"
+[ "$w_variant" = reinforced ] || fail "the reinforced shell reads variant '$w_variant': $wline"
+# 139 parts (130 shell + 5 shafts + 4 blades) x 20,000 x 1.0.
+[ "$w_cap" = 2780000 ] || fail "the reinforced capacity is $w_cap, not 2780000 (139 parts x 20000 x 1.0): $wline"
+[ "$w_max" = 50000000 ] || fail "the reinforced extraction rate is $w_max, not 50000000: $wline"
+case "$wline" in
+    *"charging ports 1"*) ;;
+    *) fail "the charging port is not counted as a part: $wline" ;;
+esac
+# The basic turbine in the same run is the differential: lower on both.
+bline=$(status $T_CTRL)
+b_cap=$(tb_capacity "$bline")
+b_max=$(tb_maxrate "$bline")
+echo "  basic turbine for comparison: capacity $b_cap FE, max extraction $b_max FE/t"
+[ "$b_cap" -lt "$w_cap" ] || fail "the basic capacity $b_cap is not lower than the reinforced $w_cap"
+[ "$b_max" -lt "$w_max" ] || fail "the basic extraction $b_max is not lower than the reinforced $w_max"
+
+echo "== W2: the reinforced reactor's steam turns the reinforced rotor and fills its tap =="
+for y in $(seq "$WY0" $((WY0 + 2))); do
+    fill_box "$WRX0" "$y" "$WRZ0" "$((WRX0 + 2))" "$y" "$((WRZ0 + 2))" bigreactors:reinforced_reactorcasing
+done
+place $W_RCTRL bigreactors:reinforced_reactorcontroller
+place $W_RACCESS bigreactors:reinforced_reactorsolidaccessport
+place $W_RPORT bigreactors:reinforced_reactorfluidport_forge_active
+place $W_RCONTROL bigreactors:reinforced_reactorcontrolrod
+place $W_RFUEL bigreactors:reinforced_reactorfuelrod
+ctl wait 6
+rline=$(status $W_RCTRL)
+echo "  $rline"
+case "$rline" in
+    *"formed 3x3x3"*"mode active"*) ;;
+    *) fail "the reinforced reactor with a fluid port did not form as active: $rline" ;;
+esac
+ctl container $W_RACCESS bigreactors:yellorium_ingot 4 >/dev/null
+ctl wait 6
+for _ in $(seq 1 12); do
+    ctl command "clear @s" >/dev/null
+    ctl give minecraft:water_bucket 1 >/dev/null
+    ctl wait 3
+    click_from 140.5 101 -10.5 $W_RPORT north
+done
+# Switch the turbine on and engage its inductor before the steam arrives.
+ctl command "clear @s" >/dev/null
+click_from 144.5 101 -6.5 $W_CTRL south
+click_from 148.5 101 -9.5 $W_BEARING east
+line=$(status $W_CTRL)
+if [ "$(tb_inductor "$line")" != true ]; then
+    echo "  the first reinforced bearing click did not engage the inductor; one retry"
+    click_from 148.5 101 -9.5 $W_BEARING east
+    line=$(status $W_CTRL)
+fi
+[ "$(tb_inductor "$line")" = true ] || fail "the reinforced bearing did not engage the inductor: $line"
+[ "$(active_of "$line")" = true ] || fail "the reinforced controller did not switch the turbine on: $line"
+# Switch the reactor on, let it heat, then set its port to output.
+click_from 139.5 101 -6.5 $W_RCTRL south
+ctl command "clear @s" >/dev/null
+click_from 140.5 101 -10.5 $W_RPORT north
+rline=$(status $W_RPORT)
+echo "  reinforced reactor fluid port: $rline"
+[ "$(direction_of "$rline")" = output ] || fail "the reactor fluid port did not switch to output: $rline"
+line=""
+for _ in $(seq 1 90); do
+    ctl wait 10 >/dev/null
+    line=$(status $W_CTRL)
+    positive "$(tb_speed "$line")" && break
+done
+echo "  reinforced turbine after the steam push: $line"
+positive "$(tb_speed "$line")" || fail "the reinforced rotor did not turn on the reinforced reactor's steam: $line"
+pline=""
+for _ in $(seq 1 60); do
+    ctl wait 10 >/dev/null
+    pline=$(status $W_POWER)
+    [ "$(energy_of "$pline" || true)" -gt 0 ] && break
+done
+echo "  reinforced power tap: $pline"
+case "$pline" in
+    *"/50000000 FE"*) ;;
+    *) fail "the reinforced power tap does not buffer at 50000000 FE: $pline" ;;
+esac
+positive "$(energy_of "$pline" || true)" || fail "the reinforced tap made no FE: $pline"
+
+echo "== W3: the charging port forms and reports its variant's rate =="
+cline=$(status $W_CHARGE)
+echo "  $cline"
+case "$cline" in
+    *"rate 25000 FE/t"*) ;;
+    *) fail "the reinforced charging port does not report 25000 FE/t: $cline" ;;
+esac
+echo "== W4: the creative steam generator fills a closed reinforced turbine's tank =="
+CX0=120; CY0=101; CZ0=-22
+C_CTRL="$CX0 $CY0 $((CZ0 + 2))"
+fill_box "$CX0" "$CY0" "$CZ0" "$((CX0 + 2))" "$((CY0 + 2))" "$((CZ0 + 2))" minecraft:air
+for y in $(seq "$CY0" $((CY0 + 2))); do
+    fill_box "$CX0" "$y" "$CZ0" "$((CX0 + 2))" "$y" "$((CZ0 + 2))" bigreactors:reinforced_turbinecasing
+done
+place $C_CTRL bigreactors:reinforced_turbinecontroller
+place "$CX0" "$CY0" "$CZ0" bigreactors:reinforced_turbinecreativesteamgenerator
+place "$((CX0 + 1))" "$CY0" "$((CZ0 + 1))" bigreactors:reinforced_turbinerotorbearing
+place "$((CX0 + 1))" "$((CY0 + 1))" "$((CZ0 + 1))" bigreactors:reinforced_turbinerotorshaft
+ctl wait 6
+line=$(status $C_CTRL)
+case "$line" in
+    *"formed 3x3x3"*) ;;
+    *) fail "the creative-steam turbine did not form: $line" ;;
+esac
+c_steam=0
+for _ in $(seq 1 20); do
+    ctl wait 10 >/dev/null
+    line=$(status $C_CTRL)
+    c_steam=$(tb_steam "$line")
+    [ "${c_steam:-0}" -ge 13000 ] && break
+done
+echo "  $line"
+# The 3x3x3's tank: 26 shell cells x 500 mB, capped by the variant at 300,000.
+[ "${c_steam:-0}" = 13000 ] || fail "the creative steam generator did not fill the 13000 mB tank: $line"
+echo "== W5: the charging port's stone ejects to its output slot =="
+echo "  charging port slots before: $(ctl container $W_CHARGE 2>&1)"
+ctl container $W_CHARGE minecraft:stone 1 || fail "ctl container refused a stone at $W_CHARGE"
+ctl wait 20
+cline=$(status $W_CHARGE)
+echo "  $cline"
+case "$cline" in
+    *"minecraft:stone x1"*) ;;
+    *) fail "the stone is not in the charging port: $cline" ;;
+esac
+click_from 148.5 101 -9.5 $W_CHARGE east
+cline=$(status $W_CHARGE)
+echo "  $cline"
+case "$cline" in
+    *"out minecraft:stone"*) ;;
+    *) fail "the stone was not ejected to the charging port's output slot: $cline" ;;
+esac
+if [ "${SELFTEST:-}" = variant ]; then
+    echo "  SELFTEST: expecting the reinforced capacity to equal the basic one (selftest: must fail)"
+    [ "$w_cap" = "$b_cap" ] || fail "SELFTEST: the reinforced capacity is $w_cap, not the basic $b_cap, as it must be"
+fi
+
+# ---------------------------------------------------------------------------
+# X. The redstone port's sensor surface (0.2.28)
+# ---------------------------------------------------------------------------
+rs_state() { ctl block "$1" "$2" "$3" | jq -r '.state // empty'; }
+rs_speed_at_least() { awk -v v="$1" -v min="$2" 'BEGIN { exit !(v >= min) }'; }
+
+echo "== X1: a redstone port's rotor-speed output sensor drives its comparator, wire and lamp =="
+XX0=146; XY0=101; XZ0=12
+X_CTRL="$((XX0 + 2)) $((XY0 + 1)) $((XZ0 + 4))"
+X_BEARING="$((XX0 + 4)) $((XY0 + 2)) $((XZ0 + 2))"
+X_PORT="$XX0 $((XY0 + 2)) $((XZ0 + 1))"
+X_PORT2="$((XX0 + 2)) $((XY0 + 2)) $((XZ0 + 4))"
+X_COMP="$((XX0 - 1)) $((XY0 + 2)) $((XZ0 + 1))"
+X_WIRE="$((XX0 - 2)) $((XY0 + 2)) $((XZ0 + 1))"
+X_LAMP="$((XX0 - 3)) $((XY0 + 2)) $((XZ0 + 1))"
+X_SIGNAL="$((XX0 + 2)) $((XY0 + 2)) $((XZ0 + 5))"
+for y in $(seq "$XY0" $((XY0 + 4))); do
+    fill_box "$XX0" "$y" "$XZ0" "$((XX0 + 4))" "$y" "$((XZ0 + 4))" bigreactors:basic_turbinecasing
+done
+fill_box "$((XX0 + 1))" $((XY0 + 1)) "$((XZ0 + 1))" "$((XX0 + 3))" $((XY0 + 3)) "$((XZ0 + 3))" minecraft:air
+place $X_BEARING bigreactors:basic_turbinerotorbearing
+place $X_CTRL bigreactors:basic_turbinecontroller
+# Off the rotor's line: the rotor ends against the casing at XX0,XY0+2,XZ0+2,
+# so the port sits one cell aside (it still touches the comparator).
+place "$XX0" "$((XY0 + 2))" "$((XZ0 + 1))" bigreactors:basic_turbineredstoneport
+place "$((XX0 + 2))" "$((XY0 + 2))" "$((XZ0 + 4))" bigreactors:basic_turbineredstoneport
+place "$((XX0 + 1))" "$XY0" "$((XZ0 + 1))" bigreactors:basic_turbinecreativesteamgenerator
+for at in "$((XX0 + 3)) $((XY0 + 2)) $((XZ0 + 2))" "$((XX0 + 2)) $((XY0 + 2)) $((XZ0 + 2))" "$((XX0 + 1)) $((XY0 + 2)) $((XZ0 + 2))"; do
+    place $at bigreactors:basic_turbinerotorshaft
+done
+for at in "$((XX0 + 3)) $((XY0 + 3)) $((XZ0 + 2))" "$((XX0 + 3)) $((XY0 + 1)) $((XZ0 + 2))" \
+          "$((XX0 + 3)) $((XY0 + 2)) $((XZ0 + 1))" "$((XX0 + 3)) $((XY0 + 2)) $((XZ0 + 3))"; do
+    place $at bigreactors:basic_turbinerotorblade
+done
+for at in "$((XX0 + 2)) $((XY0 + 3)) $((XZ0 + 2))" "$((XX0 + 2)) $((XY0 + 1)) $((XZ0 + 2))" \
+          "$((XX0 + 2)) $((XY0 + 2)) $((XZ0 + 1))" "$((XX0 + 2)) $((XY0 + 2)) $((XZ0 + 3))"; do
+    place $at minecraft:iron_block
+done
+# The comparator's input is the block on its FACING side (the pin's
+# diode_input_signal reads pos.relative(facing)), so facing=east reads the
+# port at XX0 and drives the wire at XX0-2.
+# Solid support under the diode, the wire and the lamp: a floating wire may
+# drop on the first neighbour update it gets.
+fill_box "$((XX0 - 3))" "$((XY0 + 1))" "$((XZ0 + 1))" "$((XX0 - 1))" "$((XY0 + 1))" "$((XZ0 + 1))" minecraft:stone
+end "setblock $X_COMP minecraft:comparator[facing=east,mode=compare,powered=false]" >/dev/null
+end "setblock $X_WIRE minecraft:redstone_wire" >/dev/null
+end "setblock $X_LAMP minecraft:redstone_lamp" >/dev/null
+ctl wait 8
+echo "  placed: comparator $(rs_state $X_COMP) wire $(rs_state $X_WIRE) lamp $(rs_state $X_LAMP)"
+line=$(status $X_CTRL)
+echo "  $line"
+case "$line" in
+    *"formed 5x5x5"*) ;;
+    *) fail "the redstone-port turbine did not form: $line" ;;
+esac
+ctl command "clear @s" >/dev/null
+click_from "$((XX0 + 2)).5" "$XY0" "$((XZ0 + 5)).5" $X_CTRL south
+line=$(status $X_CTRL)
+[ "$(active_of "$line")" = true ] || fail "the redstone-port turbine did not switch on: $line"
+say "bigreactors redstone $X_PORT outputRotorSpeed ActiveWhileAbove 0"
+ctl wait 4
+pline=$(status $X_PORT)
+echo "  redstone port: $pline"
+case "$pline" in
+    *"sensor outputRotorSpeed, ActiveWhileAbove 0"*) ;;
+    *) fail "the redstone port did not take its sensor: $pline" ;;
+esac
+speed=0
+for _ in $(seq 1 90); do
+    ctl wait 10 >/dev/null
+    line=$(status $X_CTRL)
+    speed=$(tb_speed "$line")
+    rs_speed_at_least "${speed:-0}" 5 && break
+done
+echo "  spinning: $line"
+rs_speed_at_least "${speed:-0}" 5 || fail "the turbine never spun: $line"
+comp=$(rs_state $X_COMP); wire=$(rs_state $X_WIRE); lamp=$(rs_state $X_LAMP)
+echo "  speed $speed -> wire $wire comparator $comp lamp $lamp"
+case "$wire" in *"power=15"*) ;; *) fail "the wire beside the port reads no signal: $wire" ;; esac
+case "$comp" in *"powered=true"*) ;; *) fail "the comparator reads no signal: $comp" ;; esac
+case "$lamp" in *"lit=true"*) ;; *) fail "the lamp did not light: $lamp" ;; esac
+if [ "${SELFTEST:-}" = redstone ]; then
+    echo "  SELFTEST: expecting the port to emit nothing (selftest: must fail)"
+    case "$wire" in *"power=0"*) ;; *) fail "SELFTEST: the port drove the wire ($wire), as it must" ;; esac
+fi
+say "bigreactors redstone $X_PORT outputRotorSpeed ActiveWhileAbove 100000"
+ctl wait 6
+wire=$(rs_state $X_WIRE); lamp=$(rs_state $X_LAMP)
+echo "  above the threshold: wire $wire lamp $lamp"
+case "$wire" in *"power=0"*) ;; *) fail "the port still drives the wire above its threshold: $wire" ;; esac
+case "$lamp" in *"lit=false"*) ;; *) fail "the lamp stays lit above the threshold: $lamp" ;; esac
+say "bigreactors redstone $X_PORT outputRotorSpeed ActiveWhileBelow 100000"
+ctl wait 6
+wire=$(rs_state $X_WIRE)
+echo "  below the threshold: wire $wire"
+case "$wire" in *"power=15"*) ;; *) fail "the port does not drive the wire below its threshold: $wire" ;; esac
+say "bigreactors redstone $X_PORT outputRotorSpeed ActiveWhileBetween 100000 200000"
+ctl wait 6
+wire=$(rs_state $X_WIRE)
+echo "  between, outside the band: wire $wire"
+case "$wire" in *"power=0"*) ;; *) fail "the port drives the wire outside its between band: $wire" ;; esac
+say "bigreactors redstone $X_PORT outputRotorSpeed ActiveWhileBetween 0 1000"
+ctl wait 6
+wire=$(rs_state $X_WIRE)
+echo "  between, inside the band: wire $wire"
+case "$wire" in *"power=15"*) ;; *) fail "the port does not drive the wire inside its between band: $wire" ;; esac
+
+echo "== X2: the on/off input sensor: a redstone block beside the port flips the turbine's active =="
+ctl command "clear @s" >/dev/null
+click_from "$((XX0 + 2)).5" "$XY0" "$((XZ0 + 5)).5" $X_CTRL south
+ctl wait 4
+line=$(status $X_CTRL)
+[ "$(active_of "$line")" = false ] || fail "the turbine did not switch off: $line"
+say "bigreactors redstone $X_PORT2 inputActive SetFromSignal 0"
+ctl wait 4
+place $X_SIGNAL minecraft:redstone_block
+ctl wait 6
+line=$(status $X_CTRL)
+echo "  after the redstone block: $line"
+[ "$(active_of "$line")" = true ] || fail "the input sensor did not switch the turbine on: $line"
+end "setblock $X_SIGNAL minecraft:air" >/dev/null
+ctl wait 6
+line=$(status $X_CTRL)
+echo "  after removing it: $line"
+[ "$(active_of "$line")" = false ] || fail "the input sensor did not switch the turbine off: $line"
+say "bigreactors redstone $X_PORT2 inputActive ToggleOnPulse 0"
+ctl wait 4
+place $X_SIGNAL minecraft:redstone_block
+ctl wait 6
+line=$(status $X_CTRL)
+echo "  pulse on: $line"
+[ "$(active_of "$line")" = true ] || fail "the pulse did not toggle the turbine on: $line"
+end "setblock $X_SIGNAL minecraft:air" >/dev/null
+ctl wait 6
+line=$(status $X_CTRL)
+echo "  pulse off (no toggle): $line"
+[ "$(active_of "$line")" = true ] || fail "the falling edge toggled the turbine: $line"
+place $X_SIGNAL minecraft:redstone_block
+ctl wait 6
+line=$(status $X_CTRL)
+echo "  second pulse: $line"
+[ "$(active_of "$line")" = false ] || fail "the second rising edge did not toggle the turbine off: $line"
+end "setblock $X_SIGNAL minecraft:air" >/dev/null
+
+echo "== X3: the reinforced redstone port: the same part code on the reinforced variant =="
+X3X0=146; X3Y0=101; X3Z0=20
+X3_CTRL="$((X3X0 + 1)) $X3Y0 $X3Z0"
+X3_BEARING="$((X3X0 + 2)) $((X3Y0 + 1)) $((X3Z0 + 1))"
+X3_PORT="$X3X0 $X3Y0 $X3Z0"
+X3_COMP="$((X3X0 - 1)) $X3Y0 $X3Z0"
+X3_WIRE="$((X3X0 - 2)) $X3Y0 $X3Z0"
+X3_LAMP="$((X3X0 - 3)) $X3Y0 $X3Z0"
+for y in $(seq "$X3Y0" $((X3Y0 + 2))); do
+    fill_box "$X3X0" "$y" "$X3Z0" "$((X3X0 + 2))" "$y" "$((X3Z0 + 2))" bigreactors:reinforced_turbinecasing
+done
+fill_box "$((X3X0 + 1))" $((X3Y0 + 1)) "$((X3Z0 + 1))" "$((X3X0 + 1))" $((X3Y0 + 1)) "$((X3Z0 + 1))" minecraft:air
+place $X3_BEARING bigreactors:reinforced_turbinerotorbearing
+place $X3_CTRL bigreactors:reinforced_turbinecontroller
+place $X3_PORT bigreactors:reinforced_turbineredstoneport
+# The rotor is the one interior cell (3x3x3: 26 shell + 1 shaft = the 27-part minimum).
+place "$((X3X0 + 1))" $((X3Y0 + 1)) "$((X3Z0 + 1))" bigreactors:reinforced_turbinerotorshaft
+# The floor at y=100 supports the diode, the wire and the lamp.
+end "setblock $X3_COMP minecraft:comparator[facing=east,mode=compare,powered=false]" >/dev/null
+end "setblock $X3_WIRE minecraft:redstone_wire" >/dev/null
+end "setblock $X3_LAMP minecraft:redstone_lamp" >/dev/null
+ctl wait 8
+line=$(status $X3_CTRL)
+echo "  $line"
+case "$line" in
+    *"formed 3x3x3"*"variant reinforced"*) ;;
+    *) fail "the reinforced redstone-port turbine did not form: $line" ;;
+esac
+# At speed 0, `below 1` passes (0 < 1) - the port emits with no rotor motion.
+say "bigreactors redstone $X3_PORT outputRotorSpeed ActiveWhileBelow 1"
+ctl wait 6
+wire=$(rs_state $X3_WIRE); comp=$(rs_state $X3_COMP); lamp=$(rs_state $X3_LAMP)
+echo "  reinforced port at speed 0 below 1: wire $wire comparator $comp lamp $lamp"
+case "$wire" in *"power=15"*) ;; *) fail "the reinforced port drives no wire: $wire" ;; esac
+case "$comp" in *"powered=true"*) ;; *) fail "the reinforced port's comparator reads no signal: $comp" ;; esac
+case "$lamp" in *"lit=true"*) ;; *) fail "the reinforced port's lamp did not light: $lamp" ;; esac
+say "bigreactors redstone $X3_PORT outputRotorSpeed ActiveWhileAbove 100000"
+ctl wait 6
+wire=$(rs_state $X3_WIRE); lamp=$(rs_state $X3_LAMP)
+echo "  reinforced port above its threshold: wire $wire lamp $lamp"
+case "$wire" in *"power=0"*) ;; *) fail "the reinforced port still drives the wire above its threshold: $wire" ;; esac
+case "$lamp" in *"lit=false"*) ;; *) fail "the reinforced port's lamp stays lit above its threshold: $lamp" ;; esac
+echo "== X4: the remaining sensors: energy/coolant/vapor outputs and the coil/flow inputs =="
+tb_intake() { sed -nE 's/.* max intake ([0-9]+),.*/\1/p' <<<"$1"; }
+tb_steam() { sed -nE 's/.* steam ([0-9]+),.*/\1/p' <<<"$1"; }
+tb_water() { sed -nE 's/.* water ([0-9]+),.*/\1/p' <<<"$1"; }
+# The turbine's tank has filled with water and its rotor has stopped, so every
+# value here is stable: each band can assert the exact number the status shows.
+line=$(status $X_CTRL)
+echo "  $line"
+water=$(tb_water "$line"); steam=$(tb_steam "$line")
+say "bigreactors redstone $X_PORT outputCoolantAmount ActiveWhileBetween $water $water"
+ctl wait 6
+wire=$(rs_state $X_WIRE)
+echo "  coolant exactly $water: wire $wire"
+case "$wire" in *"power=15"*) ;; *) fail "the coolant sensor does not read the $water mB the status shows: $wire" ;; esac
+say "bigreactors redstone $X_PORT outputCoolantAmount ActiveWhileAbove $water"
+ctl wait 6
+wire=$(rs_state $X_WIRE)
+echo "  coolant above $water: wire $wire"
+case "$wire" in *"power=0"*) ;; *) fail "the coolant sensor reads above the tank's $water mB: $wire" ;; esac
+say "bigreactors redstone $X_PORT outputVaporAmount ActiveWhileBetween $steam $steam"
+ctl wait 6
+wire=$(rs_state $X_WIRE)
+echo "  vapor exactly $steam: wire $wire"
+case "$wire" in *"power=15"*) ;; *) fail "the vapor sensor does not read the $steam mB the status shows: $wire" ;; esac
+say "bigreactors redstone $X_PORT outputVaporAmount ActiveWhileAbove $steam"
+ctl wait 6
+wire=$(rs_state $X_WIRE)
+echo "  vapor above $steam: wire $wire"
+case "$wire" in *"power=0"*) ;; *) fail "the vapor sensor reads above the tank's $steam mB: $wire" ;; esac
+say "bigreactors redstone $X_PORT outputEnergyAmount ActiveWhileBetween 0 0"
+ctl wait 6
+wire=$(rs_state $X_WIRE)
+echo "  energy under 1% between 0 0: wire $wire"
+case "$wire" in *"power=15"*) ;; *) fail "the energy sensor is not 0% under 1% of the buffer: $wire" ;; esac
+say "bigreactors redstone $X_PORT outputEnergyAmount ActiveWhileAbove 0"
+ctl wait 6
+wire=$(rs_state $X_WIRE)
+echo "  energy under 1% above 0: wire $wire"
+case "$wire" in *"power=0"*) ;; *) fail "the energy sensor reads above 0 under 1% of the buffer: $wire" ;; esac
+# The positive legs: a fresh controller buffer fills from the spinning rotor.
+echo "  -- a fresh controller buffer: the percentage and vapor above zero --"
+# The regulator goes first: the fresh tank fills with steam in a few ticks and
+# turns to water at the old 1000 mB intake before the rotor can charge
+# (measured in run 50293988131). A small rate keeps the tank for thousands of
+# ticks; a closed turbine stalls when it fills with condensate.
+say "bigreactors redstone $X_PORT2 inputFlowRegulator SetFromSignal 2 2"
+place $X_CTRL minecraft:air
+ctl wait 2
+place $X_CTRL bigreactors:basic_turbinecontroller
+ctl wait 4
+place $X_SIGNAL minecraft:redstone_block
+ctl wait 6
+line=$(status $X_CTRL)
+echo "  the regulator at 2: $line"
+[ "$(tb_intake "$line")" = 2 ] || fail "the regulator is not 2: $line"
+click_from "$((XX0 + 2)).5" "$XY0" "$((XZ0 + 5)).5" $X_CTRL south
+ctl wait 4
+line=$(status $X_CTRL)
+echo "  after the reset: $line"
+[ "$(active_of "$line")" = true ] || fail "the reset turbine did not switch on: $line"
+say "bigreactors redstone $X_PORT2 inputEngageCoils SetFromSignal 0"
+end "setblock $X_SIGNAL minecraft:air" >/dev/null
+ctl wait 2
+place $X_SIGNAL minecraft:redstone_block
+ctl wait 6
+line=$(status $X_BEARING)
+echo "  coils from the signal: $line"
+[ "$(tb_inductor "$line")" = true ] || fail "inputEngageCoils SetFromSignal did not engage the inductor: $line"
+pct=0
+# The rotor ramps with a ~560-tick time constant, so the wait is in long chunks.
+for _ in $(seq 1 60); do
+    ctl wait 100 >/dev/null
+    line=$(status $X_CTRL)
+    fe=$(energy_of "$line")
+    cap=$(capacity_of "$line")
+    pct=$(( ${fe:-0} * 100 / ${cap:-1} ))
+    [ "$pct" -ge 1 ] && break
+done
+echo "  charged: $fe/$cap FE (${pct}%)"
+[ "$pct" -ge 1 ] || fail "the engaged inductor did not charge 1% of the buffer: $line"
+say "bigreactors redstone $X_PORT outputEnergyAmount ActiveWhileAbove 0"
+ctl wait 6
+wire=$(rs_state $X_WIRE)
+echo "  energy $pct above 0: wire $wire"
+case "$wire" in *"power=15"*) ;; *) fail "the energy sensor reads 0 at $fe FE: $wire" ;; esac
+say "bigreactors redstone $X_PORT outputEnergyAmount ActiveWhileAbove 100"
+ctl wait 6
+wire=$(rs_state $X_WIRE)
+echo "  energy above 100: wire $wire"
+case "$wire" in *"power=0"*) ;; *) fail "the energy percentage is above 100: $wire" ;; esac
+say "bigreactors redstone $X_PORT outputVaporAmount ActiveWhileAbove 0"
+ctl wait 6
+wire=$(rs_state $X_WIRE)
+echo "  vapor above 0: wire $wire"
+case "$wire" in *"power=15"*) ;; *) fail "the vapor sensor reads 0 with steam in the tank: $wire" ;; esac
+say "bigreactors redstone $X_PORT outputVaporAmount ActiveWhileAbove 1000000000"
+ctl wait 6
+wire=$(rs_state $X_WIRE)
+echo "  vapor above a billion: wire $wire"
+case "$wire" in *"power=0"*) ;; *) fail "the vapor sensor is not the tank's amount: $wire" ;; esac
+say "bigreactors redstone $X_PORT outputCoolantAmount ActiveWhileAbove 0"
+ctl wait 6
+wire=$(rs_state $X_WIRE)
+echo "  coolant above 0: wire $wire"
+case "$wire" in *"power=15"*) ;; *) fail "the coolant sensor reads 0 with water in the tank: $wire" ;; esac
+echo "== X5: the coil toggle and the flow regulator inputs =="
+say "bigreactors redstone $X_PORT2 inputEngageCoils ToggleOnPulse 0"
+end "setblock $X_SIGNAL minecraft:air" >/dev/null
+ctl wait 6
+line=$(status $X_BEARING)
+echo "  coils toggle, falling edge (no change): $line"
+[ "$(tb_inductor "$line")" = true ] || fail "the falling edge toggled the inductor: $line"
+place $X_SIGNAL minecraft:redstone_block
+ctl wait 6
+line=$(status $X_BEARING)
+echo "  coils toggle, rising edge: $line"
+[ "$(tb_inductor "$line")" = false ] || fail "the rising edge did not toggle the inductor: $line"
+end "setblock $X_SIGNAL minecraft:air" >/dev/null
+ctl wait 6
+line=$(status $X_BEARING)
+echo "  coils toggle, second falling edge (no change): $line"
+[ "$(tb_inductor "$line")" = false ] || fail "the second falling edge toggled the inductor: $line"
+say "bigreactors redstone $X_PORT2 inputFlowRegulator SetFromSignal 200 0"
+place $X_SIGNAL minecraft:redstone_block
+ctl wait 6
+line=$(status $X_CTRL)
+echo "  flow SetFromSignal, signal: $line"
+[ "$(tb_intake "$line")" = 200 ] || fail "the regulator is not 200 on the signal: $line"
+end "setblock $X_SIGNAL minecraft:air" >/dev/null
+ctl wait 6
+line=$(status $X_CTRL)
+echo "  flow SetFromSignal, no signal: $line"
+[ "$(tb_intake "$line")" = 0 ] || fail "the regulator is not 0 without a signal: $line"
+say "bigreactors redstone $X_PORT2 inputFlowRegulator SetFromSignalLevel 0"
+place $X_SIGNAL minecraft:redstone_block
+ctl wait 6
+line=$(status $X_CTRL)
+echo "  flow SetFromSignalLevel at 15: $line"
+[ "$(tb_intake "$line")" = 1000 ] || fail "the level did not set 100% of the 1000 mB hard limit: $line"
+end "setblock $X_SIGNAL minecraft:air" >/dev/null
+ctl wait 6
+line=$(status $X_CTRL)
+echo "  flow SetFromSignalLevel at 0: $line"
+[ "$(tb_intake "$line")" = 0 ] || fail "the level did not set 0% at no signal: $line"
+say "bigreactors redstone $X_PORT2 inputFlowRegulator AugmentOnPulse 300"
+place $X_SIGNAL minecraft:redstone_block
+ctl wait 6
+line=$(status $X_CTRL)
+echo "  augment, rising edge: $line"
+[ "$(tb_intake "$line")" = 300 ] || fail "the rising edge did not augment 0 by 300: $line"
+end "setblock $X_SIGNAL minecraft:air" >/dev/null
+ctl wait 6
+line=$(status $X_CTRL)
+echo "  augment, falling edge (no change): $line"
+[ "$(tb_intake "$line")" = 300 ] || fail "the falling edge ran the pulse action: $line"
+say "bigreactors redstone $X_PORT2 inputFlowRegulator ReduceOnPulse 100"
+place $X_SIGNAL minecraft:redstone_block
+ctl wait 6
+line=$(status $X_CTRL)
+echo "  reduce, rising edge: $line"
+[ "$(tb_intake "$line")" = 200 ] || fail "the rising edge did not reduce 300 by 100: $line"
+end "setblock $X_SIGNAL minecraft:air" >/dev/null
+ctl wait 6
+line=$(status $X_CTRL)
+echo "  reduce, falling edge (no change): $line"
+[ "$(tb_intake "$line")" = 200 ] || fail "the falling edge ran the reduce: $line"
+
+# ---------------------------------------------------------------------------
+# Y. The reactor's redstone port (0.2.30)
+# Y7 (evidence-only): a passive reactor's coolant and vapor output sensors read
+# 0 whatever its tank holds (upstream: getOperationalMode().isPassive() ? 0 :
+# the tank), proven with 4,000 mB water and 2,000 mB steam seeded into the
+# reinforced Y6 reactor's real tank. SELFTEST=coolant-passive expects the
+# coolant sensor to read the tank (which must fail).
+# ---------------------------------------------------------------------------
+echo "== Y1: a reactor redstone port's fuel-amount output drives its comparator, wire and lamp =="
+YX0=100; YY0=107; YZ0=18
+Y_CTRL="$((YX0 + 2)) $YY0 $YZ0"
+Y_PORT="$YX0 $YY0 $YZ0"
+Y_PORT2="$YX0 $((YY0 + 1)) $((YZ0 + 2))"
+Y_ACCESS="$((YX0 + 1)) $YY0 $((YZ0 + 2))"
+Y_COMP="$((YX0 - 1)) $YY0 $YZ0"
+Y_WIRE="$((YX0 - 2)) $YY0 $YZ0"
+Y_LAMP="$((YX0 - 3)) $YY0 $YZ0"
+Y_SIGNAL2="$((YX0 - 1)) $((YY0 + 1)) $((YZ0 + 2))"
+# The platform supports the reactor, the comparator line and the player's feet.
+fill_box "$((YX0 - 3))" $((YY0 - 1)) $YZ0 "$((YX0 + 11))" $((YY0 - 1)) "$((YZ0 + 2))" minecraft:stone
+for y in $(seq "$YY0" $((YY0 + 2))); do
+    fill_box "$YX0" "$y" "$YZ0" "$((YX0 + 2))" "$y" "$((YZ0 + 2))" bigreactors:basic_reactorcasing
+done
+place "$((YX0 + 1))" $((YY0 + 1)) "$((YZ0 + 1))" bigreactors:basic_reactorfuelrod
+place "$((YX0 + 1))" $((YY0 + 2)) "$((YZ0 + 1))" bigreactors:basic_reactorcontrolrod
+place $Y_CTRL bigreactors:basic_reactorcontroller
+place $Y_PORT bigreactors:basic_reactorredstoneport
+place $Y_PORT2 bigreactors:basic_reactorredstoneport
+place $Y_ACCESS bigreactors:basic_reactorsolidaccessport
+end "setblock $Y_COMP minecraft:comparator[facing=east,mode=compare,powered=false]" >/dev/null
+end "setblock $Y_WIRE minecraft:redstone_wire" >/dev/null
+end "setblock $Y_LAMP minecraft:redstone_lamp" >/dev/null
+ctl wait 8
+line=$(status $Y_CTRL)
+echo "  $line"
+case "$line" in
+    *"formed 3x3x3"*) ;;
+    *) fail "the redstone-port reactor did not form: $line" ;;
+esac
+ctl container $Y_ACCESS bigreactors:yellorium_ingot 4 >/dev/null
+ctl wait 8
+line=$(status $Y_CTRL)
+echo "  fuelled: $line"
+[ "$(fuel_of "$line")" = 4000 ] || fail "the reactor did not take the four ingots: $line"
+say "bigreactors redstone $Y_PORT outputFuelAmount ActiveWhileAbove 0"
+ctl wait 6
+pline=$(status $Y_PORT)
+echo "  redstone port: $pline"
+case "$pline" in
+    *"sensor outputFuelAmount, ActiveWhileAbove 0"*) ;;
+    *) fail "the reactor port did not take its sensor: $pline" ;;
+esac
+wire=$(rs_state $Y_WIRE); comp=$(rs_state $Y_COMP); lamp=$(rs_state $Y_LAMP)
+echo "  fuel 4000 above 0: wire $wire comparator $comp lamp $lamp"
+case "$wire" in *"power=15"*) ;; *) fail "the reactor port drives no wire: $wire" ;; esac
+case "$comp" in *"powered=true"*) ;; *) fail "the reactor port's comparator reads no signal: $comp" ;; esac
+case "$lamp" in *"lit=true"*) ;; *) fail "the reactor port's lamp did not light: $lamp" ;; esac
+if [ "${SELFTEST:-}" = reactorredstone ]; then
+    echo "  SELFTEST: expecting the reactor port to emit nothing (selftest: must fail)"
+    case "$wire" in *"power=0"*) ;; *) fail "SELFTEST: the reactor port drove the wire ($wire), as it must" ;; esac
+fi
+say "bigreactors redstone $Y_PORT outputFuelAmount ActiveWhileAbove 100000"
+ctl wait 6
+wire=$(rs_state $Y_WIRE); lamp=$(rs_state $Y_LAMP)
+echo "  fuel above 100000: wire $wire lamp $lamp"
+case "$wire" in *"power=0"*) ;; *) fail "the reactor port still drives the wire above its threshold: $wire" ;; esac
+case "$lamp" in *"lit=false"*) ;; *) fail "the reactor port's lamp stays lit above its threshold: $lamp" ;; esac
+say "bigreactors redstone $Y_PORT outputFuelAmount ActiveWhileBelow 10000"
+ctl wait 6
+wire=$(rs_state $Y_WIRE)
+echo "  fuel below 10000: wire $wire"
+case "$wire" in *"power=15"*) ;; *) fail "the reactor port does not drive the wire below its threshold: $wire" ;; esac
+say "bigreactors redstone $Y_PORT outputFuelAmount ActiveWhileBetween 3000 5000"
+ctl wait 6
+wire=$(rs_state $Y_WIRE)
+echo "  fuel between 3000..5000: wire $wire"
+case "$wire" in *"power=15"*) ;; *) fail "the reactor port does not drive the wire inside its between band: $wire" ;; esac
+
+echo "== Y2: the heat, richness and energy output sensors read the reactor's own values =="
+ctl command "clear @s" >/dev/null
+click_from "$((YX0 + 3)).5" $YY0 "$((YZ0 + 0)).5" $Y_CTRL east
+line=$(status $Y_CTRL)
+[ "$(active_of "$line")" = true ] || fail "the redstone-port reactor did not switch on: $line"
+heat=0; prev=0; stable=0
+# The heat ramps fast, so a band around a transient read is a race: wait until
+# two consecutive reads differ by at most 1 C (steady state), then band it.
+for _ in $(seq 1 80); do
+    ctl wait 20 >/dev/null
+    line=$(status $Y_CTRL)
+    heat=$(heat_of "$line")
+    [ -n "$heat" ] || continue
+    hi=${heat%%.*}
+    if [ "$prev" -gt 0 ] && [ $(( hi > prev ? hi - prev : prev - hi )) -le 1 ]; then
+        stable=1
+        break
+    fi
+    prev=$hi
+done
+echo "  hot: $line"
+[ "$stable" = 1 ] || fail "the reactor heat never settled: $line"
+heat_int=${heat%%.*}; fuel_heat=$(fuel_heat_of "$line"); fuel_heat_int=${fuel_heat%%.*}
+energy=$(energy_of "$line"); cap=$(capacity_of "$line"); pct=$((energy * 100 / cap))
+say "bigreactors redstone $Y_PORT outputCasingTemperature ActiveWhileBetween $((heat_int - 15)) $((heat_int + 15))"
+ctl wait 6
+wire=$(rs_state $Y_WIRE)
+echo "  casing temperature $heat_int in $((heat_int - 15))..$((heat_int + 15)): wire $wire"
+case "$wire" in *"power=15"*) ;; *) fail "the casing sensor does not read the $heat_int C the status shows: $wire" ;; esac
+say "bigreactors redstone $Y_PORT outputCasingTemperature ActiveWhileAbove $((heat_int + 500))"
+ctl wait 6
+wire=$(rs_state $Y_WIRE)
+echo "  casing temperature above $((heat_int + 500)): wire $wire"
+case "$wire" in *"power=0"*) ;; *) fail "the casing sensor reads far above the status heat: $wire" ;; esac
+say "bigreactors redstone $Y_PORT outputFuelTemperature ActiveWhileBetween $((fuel_heat_int - 30)) $((fuel_heat_int + 30))"
+ctl wait 6
+wire=$(rs_state $Y_WIRE)
+echo "  fuel temperature $fuel_heat_int in $((fuel_heat_int - 30))..$((fuel_heat_int + 30)): wire $wire"
+case "$wire" in *"power=15"*) ;; *) fail "the fuel sensor does not read the $fuel_heat_int C the status shows: $wire" ;; esac
+say "bigreactors redstone $Y_PORT outputFuelTemperature ActiveWhileAbove $((fuel_heat_int + 500))"
+ctl wait 6
+wire=$(rs_state $Y_WIRE)
+echo "  fuel temperature above $((fuel_heat_int + 500)): wire $wire"
+case "$wire" in *"power=0"*) ;; *) fail "the fuel sensor reads far above the status heat: $wire" ;; esac
+say "bigreactors redstone $Y_PORT outputFuelRichness ActiveWhileAbove 0"
+ctl wait 6
+wire=$(rs_state $Y_WIRE)
+echo "  richness above 0 (fuel $(fuel_of "$line"), waste $(waste_of "$line")): wire $wire"
+case "$wire" in *"power=15"*) ;; *) fail "the richness sensor reads 0 with fuel in the tank: $wire" ;; esac
+say "bigreactors redstone $Y_PORT outputFuelRichness ActiveWhileAbove 100"
+ctl wait 6
+wire=$(rs_state $Y_WIRE)
+echo "  richness above 100: wire $wire"
+case "$wire" in *"power=0"*) ;; *) fail "the richness sensor is not a percentage: $wire" ;; esac
+say "bigreactors redstone $Y_PORT outputEnergyAmount ActiveWhileBetween 0 100"
+ctl wait 6
+wire=$(rs_state $Y_WIRE)
+echo "  energy $pct% between 0..100: wire $wire"
+case "$wire" in *"power=15"*) ;; *) fail "the energy sensor is outside 0..100 at $pct%: $wire" ;; esac
+say "bigreactors redstone $Y_PORT outputEnergyAmount ActiveWhileAbove $((pct - 1))"
+ctl wait 6
+wire=$(rs_state $Y_WIRE)
+echo "  energy $pct% above $((pct - 1)): wire $wire"
+case "$wire" in *"power=15"*) ;; *) fail "the energy sensor does not read the buffer's percentage ($pct%): $wire" ;; esac
+say "bigreactors redstone $Y_PORT outputEnergyAmount ActiveWhileAbove 100"
+ctl wait 6
+wire=$(rs_state $Y_WIRE)
+echo "  energy above 100: wire $wire"
+case "$wire" in *"power=0"*) ;; *) fail "the energy percentage is above 100: $wire" ;; esac
+
+echo "== Y3: the control-rod input sensor drives the reactor's insertion =="
+say "bigreactors redstone $Y_PORT2 inputSetControlRod SetFromSignal 50 10"
+place $Y_SIGNAL2 minecraft:redstone_block
+ctl wait 8
+line=$(status $Y_CTRL)
+echo "  SetFromSignal, signal: $line"
+[ "$(insertion_of "$line")" = 50 ] || fail "the signal did not set insertion 50: $line"
+end "setblock $Y_SIGNAL2 minecraft:air" >/dev/null
+ctl wait 8
+line=$(status $Y_CTRL)
+echo "  SetFromSignal, no signal: $line"
+[ "$(insertion_of "$line")" = 10 ] || fail "no signal did not set insertion 10: $line"
+say "bigreactors redstone $Y_PORT2 inputSetControlRod SetFromSignalLevel 0"
+place $Y_SIGNAL2 minecraft:redstone_block
+ctl wait 8
+line=$(status $Y_CTRL)
+echo "  SetFromSignalLevel at 15: $line"
+[ "$(insertion_of "$line")" = 100 ] || fail "level 15 did not set 100%: $line"
+end "setblock $Y_SIGNAL2 minecraft:air" >/dev/null
+ctl wait 8
+line=$(status $Y_CTRL)
+echo "  SetFromSignalLevel at 0: $line"
+[ "$(insertion_of "$line")" = 0 ] || fail "level 0 did not set 0%: $line"
+say "bigreactors redstone $Y_PORT2 inputSetControlRod AugmentOnPulse 20"
+place $Y_SIGNAL2 minecraft:redstone_block
+ctl wait 8
+line=$(status $Y_CTRL)
+echo "  augment, rising edge: $line"
+[ "$(insertion_of "$line")" = 20 ] || fail "the rising edge did not augment 0 by 20: $line"
+end "setblock $Y_SIGNAL2 minecraft:air" >/dev/null
+ctl wait 8
+line=$(status $Y_CTRL)
+echo "  augment, falling edge (no change): $line"
+[ "$(insertion_of "$line")" = 20 ] || fail "the falling edge ran the pulse action: $line"
+say "bigreactors redstone $Y_PORT2 inputSetControlRod ReduceOnPulse 20"
+place $Y_SIGNAL2 minecraft:redstone_block
+ctl wait 8
+line=$(status $Y_CTRL)
+echo "  reduce, rising edge: $line"
+[ "$(insertion_of "$line")" = 0 ] || fail "the rising edge did not reduce 20 by 20: $line"
+end "setblock $Y_SIGNAL2 minecraft:air" >/dev/null
+
+echo "== Y4: the on/off input sensor acts on the reactor's master =="
+ctl command "clear @s" >/dev/null
+click_from "$((YX0 + 3)).5" $YY0 "$((YZ0 + 0)).5" $Y_CTRL east
+line=$(status $Y_CTRL)
+[ "$(active_of "$line")" = false ] || fail "the reactor did not switch off: $line"
+say "bigreactors redstone $Y_PORT2 inputActive SetFromSignal 0"
+place $Y_SIGNAL2 minecraft:redstone_block
+ctl wait 8
+line=$(status $Y_CTRL)
+echo "  after the redstone block: $line"
+[ "$(active_of "$line")" = true ] || fail "the input sensor did not switch the reactor on: $line"
+end "setblock $Y_SIGNAL2 minecraft:air" >/dev/null
+ctl wait 8
+line=$(status $Y_CTRL)
+echo "  after removing it: $line"
+[ "$(active_of "$line")" = false ] || fail "the input sensor did not switch the reactor off: $line"
+
+echo "== Y5: the waste output sensor and the eject pulse in manual mode =="
+waste_mode_of() { sed -nE 's/.* waste ejection (automatic|manual).*/\1/p' <<<"$1"; }
+cyanite_of() { local k; k=$(sed -nE 's/.*out bigreactors:cyanite_ingot x([0-9]+).*/\1/p' <<<"$1"); echo "${k:-0}"; }
+say "bigreactors waste $Y_CTRL manual"
+ctl wait 6
+line=$(status $Y_CTRL)
+echo "  waste mode: $line"
+[ "$(waste_mode_of "$line")" = manual ] || fail "the waste ejection mode is not manual: $line"
+say "bigreactors insertion $Y_CTRL 100"
+ctl wait 6
+end "data merge block $Y_CTRL {waste:3000}" >/dev/null
+ctl wait 6
+line=$(status $Y_CTRL)
+echo "  seeded: $line"
+[ "$(waste_of "$line")" = 3000 ] || fail "the waste tank is not the seeded 3000 mB: $line"
+say "bigreactors redstone $Y_PORT outputWasteAmount ActiveWhileAbove 2500"
+ctl wait 6
+wire=$(rs_state $Y_WIRE)
+echo "  waste 3000 above 2500: wire $wire"
+case "$wire" in *"power=15"*) ;; *) fail "the waste sensor does not read the tank's 3000 mB: $wire" ;; esac
+pline=$(status $Y_ACCESS)
+k0=$(cyanite_of "$pline")
+ctl wait 60
+line=$(status $Y_CTRL); pline=$(status $Y_ACCESS)
+echo "  manual mode, no pulse: $line; access port: $pline"
+[ "$(waste_of "$line")" = 3000 ] || fail "manual mode ejected without a pulse: $line"
+[ "$(cyanite_of "$pline")" = "$k0" ] || fail "manual mode moved cyanite without a pulse: $pline"
+say "bigreactors redstone $Y_PORT2 inputEjectWaste PerformOnPulse 0"
+place $Y_SIGNAL2 minecraft:redstone_block
+ctl wait 8
+line=$(status $Y_CTRL); pline=$(status $Y_ACCESS)
+k1=$(cyanite_of "$pline")
+echo "  after the pulse: $line; access port: $pline"
+[ "$k1" -gt "$k0" ] || fail "the eject pulse put no cyanite in the port ($k0 -> $k1): $pline"
+[ $((3000 - $(waste_of "$line"))) -eq $((1000 * (k1 - k0))) ] \
+    || fail "the tank fell $((3000 - $(waste_of "$line"))) mB for $((k1 - k0)) ingots: $line"
+wire=$(rs_state $Y_WIRE)
+echo "  waste below 2500 after the ejection: wire $wire"
+case "$wire" in *"power=0"*) ;; *) fail "the waste sensor still reads above 2500 after the ejection: $wire" ;; esac
+end "setblock $Y_SIGNAL2 minecraft:air" >/dev/null
+ctl wait 40
+pline=$(status $Y_ACCESS)
+k2=$(cyanite_of "$pline")
+echo "  no pulse, manual mode: access port $pline"
+[ "$k2" = "$k1" ] || fail "a cyanite ingot was ejected without a pulse in manual mode ($k1 -> $k2): $pline"
+say "bigreactors waste $Y_CTRL automatic"
+ctl wait 10
+end "data merge block $Y_CTRL {waste:3000}" >/dev/null
+ctl wait 20
+line=$(status $Y_CTRL); pline=$(status $Y_ACCESS)
+k3=$(cyanite_of "$pline")
+echo "  automatic, seeded again: $line; access port: $pline"
+[ "$(waste_of "$line")" -lt 1000 ] || fail "automatic ejection did not drain the tank: $line"
+[ "$k3" -gt "$k2" ] || fail "automatic ejection did not move cyanite into the port ($k2 -> $k3): $pline"
+
+echo "== Y6: the reinforced reactor's redstone port is its own variant's part =="
+Y6X0=$((YX0 + 8))
+Y6_CTRL="$((Y6X0 + 2)) $YY0 $YZ0"
+Y6_PORT="$Y6X0 $YY0 $YZ0"
+Y6_COMP="$((Y6X0 - 1)) $YY0 $YZ0"
+Y6_WIRE="$((Y6X0 - 2)) $YY0 $YZ0"
+for y in $(seq "$YY0" $((YY0 + 2))); do
+    fill_box "$Y6X0" "$y" "$YZ0" "$((Y6X0 + 2))" "$y" "$((YZ0 + 2))" bigreactors:reinforced_reactorcasing
+done
+place "$((Y6X0 + 1))" $((YY0 + 1)) "$((YZ0 + 1))" bigreactors:reinforced_reactorfuelrod
+place "$((Y6X0 + 1))" $((YY0 + 2)) "$((YZ0 + 1))" bigreactors:reinforced_reactorcontrolrod
+place $Y6_CTRL bigreactors:reinforced_reactorcontroller
+place $Y6_PORT bigreactors:reinforced_reactorredstoneport
+end "setblock $Y6_COMP minecraft:comparator[facing=east,mode=compare,powered=false]" >/dev/null
+end "setblock $Y6_WIRE minecraft:redstone_wire" >/dev/null
+ctl wait 8
+line=$(status $Y6_CTRL)
+echo "  $line"
+case "$line" in
+    *"formed 3x3x3"*"variant reinforced"*) ;;
+    *) fail "the reinforced redstone-port reactor did not form: $line" ;;
+esac
+say "bigreactors redstone $Y6_PORT outputCasingTemperature ActiveWhileAbove 0"
+ctl wait 8
+wire=$(rs_state $Y6_WIRE)
+echo "  reinforced port at ambient heat above 0: wire $wire"
+case "$wire" in *"power=15"*) ;; *) fail "the reinforced port drives no wire: $wire" ;; esac
+say "bigreactors redstone $Y6_PORT outputCasingTemperature ActiveWhileAbove 100000"
+ctl wait 6
+wire=$(rs_state $Y6_WIRE)
+echo "  reinforced port above 100000: wire $wire"
+case "$wire" in *"power=0"*) ;; *) fail "the reinforced port still drives the wire: $wire" ;; esac
+place $Y6_PORT bigreactors:basic_reactorredstoneport
+ctl wait 6
+line=$(status $Y6_CTRL)
+echo "  basic port in a reinforced shell: $line"
+case "$line" in
+    *"not formed"*) ;;
+    *) fail "a wrong-variant redstone port was accepted: $line" ;;
+esac
+place $Y6_PORT bigreactors:reinforced_reactorredstoneport
+ctl wait 6
+line=$(status $Y6_CTRL)
+case "$line" in
+    *"formed 3x3x3"*) ;;
+    *) fail "the reinforced reactor did not form again: $line" ;;
+esac
+echo "  the reinforced port restored the shell"
+
+echo "== Y7: a passive reactor's coolant and vapor outputs read 0 whatever the tank holds =="
+line=$(status $Y6_CTRL)
+echo "  passive: $line"
+case "$line" in
+    *" mode passive"*) ;;
+    *) fail "the reinforced redstone-port reactor is not passive: $line" ;;
+esac
+# The reinforced variant's fluid tank is real (200,000 mB): fill it through a
+# fluid port, remove the port, and the reactor is passive with fluid still in
+# the tank. Seed that reachable state directly, as Y5 seeds waste.
+end "data merge block $Y6_CTRL {liquid:4000, gas:2000}" >/dev/null
+ctl wait 6
+line=$(status $Y6_CTRL)
+echo "  seeded tanks: $line"
+y7_water=$(sed -nE 's/.* water ([0-9]+), steam.*/\1/p' <<<"$line")
+y7_steam=$(sed -nE 's/.* steam ([0-9]+), mode.*/\1/p' <<<"$line")
+[ "$y7_water" = 4000 ] || fail "the liquid tank is not the seeded 4000 mB: $line"
+[ "$y7_steam" = 2000 ] || fail "the gas tank is not the seeded 2000 mB: $line"
+say "bigreactors redstone $Y6_PORT outputCoolantAmount ActiveWhileBetween 0 0"
+ctl wait 6
+wire=$(rs_state $Y6_WIRE)
+echo "  coolant 0 between 0..0 with 4000 mB in the tank: wire $wire"
+case "$wire" in *"power=15"*) ;; *) fail "the passive coolant sensor does not read 0: $wire" ;; esac
+say "bigreactors redstone $Y6_PORT outputCoolantAmount ActiveWhileAbove 1000"
+ctl wait 6
+wire=$(rs_state $Y6_WIRE)
+echo "  coolant above 1000 with 4000 mB in the tank: wire $wire"
+case "$wire" in *"power=0"*) ;; *) fail "the passive coolant sensor read the tank: $wire" ;; esac
+say "bigreactors redstone $Y6_PORT outputVaporAmount ActiveWhileBetween 0 0"
+ctl wait 6
+wire=$(rs_state $Y6_WIRE)
+echo "  vapor 0 between 0..0 with 2000 mB in the tank: wire $wire"
+case "$wire" in *"power=15"*) ;; *) fail "the passive vapor sensor does not read 0: $wire" ;; esac
+say "bigreactors redstone $Y6_PORT outputVaporAmount ActiveWhileAbove 1000"
+ctl wait 6
+wire=$(rs_state $Y6_WIRE)
+echo "  vapor above 1000 with 2000 mB in the tank: wire $wire"
+case "$wire" in *"power=0"*) ;; *) fail "the passive vapor sensor read the tank: $wire" ;; esac
+say "bigreactors redstone $Y6_PORT outputCasingTemperature ActiveWhileAbove 0"
+ctl wait 6
+wire=$(rs_state $Y6_WIRE)
+echo "  control, casing temperature above 0: wire $wire"
+case "$wire" in *"power=15"*) ;; *) fail "the port stopped driving its wire: $wire" ;; esac
+if [ "${SELFTEST:-}" = coolant-passive ]; then
+    echo "  SELFTEST: expecting the coolant sensor to read the tank's 4000 (selftest: must fail)"
+    say "bigreactors redstone $Y6_PORT outputCoolantAmount ActiveWhileAbove 1000"
+    ctl wait 6
+    wire=$(rs_state $Y6_WIRE)
+    case "$wire" in
+        *"power=15"*) ;;
+        *) fail "SELFTEST: the coolant sensor stayed passive ($wire), as it must (selftest: must fail)" ;;
+    esac
+fi
+
+echo "== Z: the creative water generator fills the reactor's coolant tank =="
+# The reinforced Y6 reactor (redstone port, no fluid port, so passive) gets
+# the carried creative water generator in one shell cell. Upstream
+# ReactorCreativeWaterGenerator.onMultiblockServerTick runs after the reactor
+# logic and fills 1,000 mB a tick into the coolant tank while the machine is
+# active; this port applies the same fill in either operational mode (recorded
+# deviation: upstream's input fluid handler exists only in active mode).
+# SELFTEST=creativewater flips the 0..0 coolant band (it must fail).
+Z_GENERATOR="$((Y6X0 + 2)) $((YY0 + 1)) $((YZ0 + 1))"
+place $Z_GENERATOR bigreactors:reinforced_reactorcreativewatergenerator
+ctl wait 6
+line=$(status $Y6_CTRL)
+echo "  with the creative water generator: $line"
+case "$line" in
+    *"formed 3x3x3"*" variant reinforced"*) ;;
+    *) fail "the reinforced reactor did not form with the creative water generator: $line" ;;
+esac
+[ "$(active_of "$line")" = false ] || fail "the generator reactor starts active: $line"
+end "data merge block $Y6_CTRL {liquid:0, gas:0}" >/dev/null
+ctl wait 4
+line0=$(status $Y6_CTRL)
+echo "  off, empty tank: $line0"
+z_w0=$(sed -nE 's/.* water ([0-9]+), steam.*/\1/p' <<<"$line0")
+z_s0=$(sed -nE 's/.* steam ([0-9]+), mode.*/\1/p' <<<"$line0")
+[ "${z_w0:-1}" = 0 ] || fail "the cleared tank is not empty: $line0"
+ctl wait 20
+line1=$(status $Y6_CTRL)
+echo "  off, 20 ticks later: $line1"
+z_w1=$(sed -nE 's/.* water ([0-9]+), steam.*/\1/p' <<<"$line1")
+[ "${z_w1:-1}" = 0 ] || fail "an off reactor was filled by the generator: $line1"
+click_from "$((Y6X0 + 3)).5" $YY0 "$((YZ0 + 0)).5" $Y6_CTRL east
+line2=$(status $Y6_CTRL)
+echo "  on: $line2"
+[ "$(active_of "$line2")" = true ] || fail "the generator reactor did not switch on: $line2"
+case "$line2" in *" mode passive"*) ;; *) fail "the generator reactor is not passive: $line2" ;; esac
+z_w2=$(sed -nE 's/.* water ([0-9]+), steam.*/\1/p' <<<"$line2")
+z_s2=$(sed -nE 's/.* steam ([0-9]+), mode.*/\1/p' <<<"$line2")
+# The 3x3x3 tank is 27 parts x 1000 = 27,000 mB and fills in 27 ticks, faster than
+# the status round trip (measured 66 ticks in run 50451595558 where the first
+# post-switch read was already at capacity), so the rise is asserted against the
+# measured off zero and the capacity is asserted after another 20 ticks.
+[ "${z_w2:-0}" -gt "${z_w1:-0}" ] || fail "the water tank did not rise ($z_w1 -> $z_w2): $line2"
+[ "${z_s2:-0}" = "${z_s0:-0}" ] || fail "the steam tank moved in a passive reactor ($z_s0 -> $z_s2): $line2"
+ctl wait 20
+line3=$(status $Y6_CTRL)
+echo "  on, 20 ticks later: $line3"
+z_w3=$(sed -nE 's/.* water ([0-9]+), steam.*/\1/p' <<<"$line3")
+z_s3=$(sed -nE 's/.* steam ([0-9]+), mode.*/\1/p' <<<"$line3")
+[ "${z_w3:-0}" = 27000 ] || fail "the tank did not reach its 27000 mB capacity (27 parts x 1000): $line3"
+[ "${z_s3:-0}" = "${z_s0:-0}" ] || fail "the steam tank moved in a passive reactor ($z_s0 -> $z_s3): $line3"
+say "bigreactors redstone $Y6_PORT outputCoolantAmount ActiveWhileBetween 0 0"
+ctl wait 6
+wire=$(rs_state $Y6_WIRE)
+echo "  coolant 0 between 0..0 with $z_w3 mB in the tank: wire $wire"
+if [ "${SELFTEST:-}" = creativewater ]; then
+    echo "  SELFTEST: expecting the coolant band to be dark (selftest: must fail)"
+    case "$wire" in *"power=0"*) ;; *) fail "SELFTEST: the coolant sensor drove the wire ($wire), as it must (selftest: must fail)" ;; esac
+else
+    case "$wire" in *"power=15"*) ;; *) fail "the passive coolant sensor does not read 0: $wire" ;; esac
+fi
+mkdir -p "$SHOT_DIR"
+ctl screenshot "$SHOT_DIR/creativewater.png" >/dev/null 2>&1 \
+    || fail "the screenshot failed (offscreen renderer): $SHOT_DIR/creativewater.png"
+echo "  shot: $SHOT_DIR/creativewater.png (the reinforced reactor's east face with the creative water generator in it)"
+
+echo "== AA: the fluid access port - fuel fluid in, waste fluid out =="
+# The jar's reinforced_reactorfluidaccessport is ReactorPartType.FluidAccessPort
+# (Content.java:282): its input face exposes the fuel tank, its output face the
+# waste tank (ReactorFluidAccessPortEntity.getFluidHandler). It is a fuel
+# source for the reactor (ReactantHelper.refuelFluid: 1 mB of fluid fuel = 1 mB
+# of fuel) and receives the reactor's waste. The jar carries no basic one and
+# no yellorium bucket, so the fuel tank is seeded with the /data command (as Y5
+# seeds waste) and the port's own status line reports both tanks.
+AA_X0=120; AA_Y0=101; AA_Z0=-22
+AA_CTRL="$((AA_X0 + 2)) $((AA_Y0 + 1)) $((AA_Z0 + 1))"
+AA_PORT="$AA_X0 $((AA_Y0 + 1)) $((AA_Z0 + 1))"
+AA_SOLID="$((AA_X0 + 1)) $((AA_Y0 + 1)) $((AA_Z0 + 2))"
+AA_ROD="$((AA_X0 + 1)) $((AA_Y0 + 1)) $((AA_Z0 + 1))"
+AA_CTRLROD="$((AA_X0 + 1)) $((AA_Y0 + 2)) $((AA_Z0 + 1))"
+AA_INJECTOR="$((AA_X0 - 1)) $((AA_Y0 + 1)) $((AA_Z0 + 1))"
+aa_fuel_of() { sed -nE 's/.* fuel ([^,]+), waste.*/\1/p' <<<"$1"; }
+aa_waste_of() { sed -nE 's/.* waste ([^,]+), t=.*/\1/p' <<<"$1"; }
+for y in "$AA_Y0" $((AA_Y0 + 1)) $((AA_Y0 + 2)); do
+    fill_box "$AA_X0" "$y" "$AA_Z0" "$((AA_X0 + 2))" "$y" "$((AA_Z0 + 2))" bigreactors:reinforced_reactorcasing
+done
+place $AA_CTRL bigreactors:reinforced_reactorcontroller
+place $AA_PORT bigreactors:reinforced_reactorfluidaccessport
+place $AA_SOLID bigreactors:reinforced_reactorsolidaccessport
+place $AA_ROD bigreactors:reinforced_reactorfuelrod
+place $AA_CTRLROD bigreactors:reinforced_reactorcontrolrod
+ctl wait 6
+line=$(status $AA_CTRL)
+echo "  the reactor with a fluid access port: $line"
+case "$line" in
+    *"formed 3x3x3"*" variant reinforced"*) ;;
+    *) fail "the reinforced reactor did not form with the fluid access port: $line" ;;
+esac
+line=$(status $AA_PORT)
+echo "  the port: $line"
+[ "$(direction_of "$line")" = input ] || fail "a fresh access port is not input: $line"
+[ "$(aa_fuel_of "$line")" = empty ] || fail "a fresh access port holds fuel: $line"
+[ "$(aa_waste_of "$line")" = empty ] || fail "a fresh access port holds waste: $line"
+
+# Control: water is not a fuel fluid, so the bucket stays full and both tanks stay empty.
+# The click is not routed through click_from: a refused fluid interaction is not a
+# consumed right-click, so only the ctl call itself must succeed.
+ctl command "clear @s" >/dev/null
+ctl give minecraft:water_bucket 1 >/dev/null
+ctl wait 3
+end "tp @s 119.5 $AA_Y0 -21.5" >/dev/null
+ctl wait 5
+ctl look-at-block $AA_PORT west >/dev/null 2>&1 || true
+ctl interact $AA_PORT west >/dev/null || true
+ctl wait 5
+line=$(status $AA_PORT)
+echo "  after a water bucket: $line"
+[ "$(aa_fuel_of "$line")" = empty ] || fail "the port took water as fuel: $line"
+[ "$(inventory_count minecraft:water_bucket)" = 1 ] || fail "the water bucket was emptied by the access port"
+
+# Fuel in: seed the port's fuel tank, the reactor takes it 1:1. The seeded
+# value itself cannot be read back through the command round trip (the master
+# pulls it within a tick or two, ~66 ticks before a status reply arrives): the
+# reactor's own fuel field is the readout, and the port's tank is asserted on
+# the waste side, where nothing pulls it.
+end "data merge block $AA_PORT {invin:{fluid:\"bigreactors:yellorium\",amount:1000}}" >/dev/null
+ctl wait 10
+line=$(status $AA_CTRL)
+echo "  after the pull: $line"
+aa_fuel=$(fuel_of "$line")
+aa_port_fuel=$(aa_fuel_of "$(status $AA_PORT)")
+if [ "${SELFTEST:-}" = accessport ]; then
+    echo "  SELFTEST: expecting the port to still hold its 1000 mB (selftest: must fail)"
+    [ "$aa_port_fuel" = "bigreactors:yellorium 1000 mB" ] \
+        || fail "SELFTEST: the reactor pulled the port's fuel (port now '$aa_port_fuel', reactor fuel $aa_fuel), as it must (selftest: must fail)"
+else
+    [ "$aa_fuel" = 1000 ] || fail "the reactor did not take the port's 1000 mB of fuel: $line"
+    [ "$aa_port_fuel" = empty ] || fail "the port still holds fuel after the pull: $aa_port_fuel"
+fi
+
+# Waste out: seed the reactor's waste tank, switch the port to output and it
+# receives the waste; then an adjacent fluid tank takes it through the output face.
+ctl command "clear @s" >/dev/null
+ctl wait 3
+click_from 119.5 $AA_Y0 -21.5 $AA_PORT west
+line=$(status $AA_PORT)
+echo "  toggled: $line"
+[ "$(direction_of "$line")" = output ] || fail "the access port did not switch to output: $line"
+end "data merge block $AA_CTRL {waste:3000}" >/dev/null
+ctl wait 10
+line=$(status $AA_PORT)
+echo "  after the ejection: $line"
+aa_port_waste=$(aa_waste_of "$line")
+[ "$aa_port_waste" = "bigreactors:cyanite 3000 mB" ] \
+    || fail "the port did not receive the reactor's 3000 mB of waste: $line"
+line=$(status $AA_CTRL)
+echo "  the reactor after the ejection: $line"
+[ "$(waste_of "$line")" = 0 ] || fail "the reactor kept its waste after the ejection: $line"
+place $AA_INJECTOR bigreactors:fluidizerfluidinjector
+ctl wait 10
+line=$(status $AA_INJECTOR)
+echo "  the injector: $line"
+case "$line" in
+    *"bigreactors:cyanite 3000 mB"*) ;;
+    *) fail "the access port's output face did not push its waste: $line" ;;
+esac
+line=$(status $AA_PORT)
+echo "  the port after the push: $line"
+[ "$(aa_waste_of "$line")" = empty ] || fail "the port still holds waste after the push: $line"
+
+echo "== AB: the mod's fluid blocks and buckets - place, collect, control =="
+# The jar's ten world fluids (Content.Fluids): each has a fluid block and a
+# filled bucket. The pin derives the block's id from the fluid
+# (FluidLook::world_block in horizon-mod-package), so the readback is
+# bigreactors:yellorium - the jar calls its block yellorium_fluid.
+AB_X0=132; AB_Z0=-22
+# Empty the arena's western half above the floor first: earlier phases' machines
+# stand here, and a teleport into one blocks the aim (run 50844978105: a casing at
+# 138,102,-6 was "in the way"). Nothing after this phase reads them.
+end "fill 130 101 -24 152 112 -2 minecraft:air" >/dev/null
+ctl wait 4
+# A clean stone face and air above it, whatever an earlier phase left here.
+place $AB_X0 100 $AB_Z0 minecraft:stone
+end "setblock $AB_X0 101 $AB_Z0 minecraft:air" >/dev/null
+ctl wait 2
+# Control: an empty bucket on stone places nothing and the stone stays.
+ctl command "clear @s" >/dev/null
+ctl give minecraft:bucket 1 >/dev/null
+ctl wait 5
+echo "  inventory after give: $(ctl inventory | jq -c '.counts')"
+ctl select minecraft:bucket || fail "the empty bucket is not in the hotbar"
+ctl wait 2
+end "tp @s $((AB_X0)).5 101 $((AB_Z0 - 1)).5" >/dev/null
+ctl wait 5
+ctl look-at-block $AB_X0 100 $AB_Z0 up >/dev/null 2>&1 || true
+ctl interact $AB_X0 100 $AB_Z0 up >/dev/null 2>&1 || true
+ctl wait 4
+[ "$(block_name $AB_X0 101 $AB_Z0)" = minecraft:air ] \
+    || fail "an empty bucket on stone placed $(block_name $AB_X0 101 $AB_Z0)"
+[ "$(block_name $AB_X0 100 $AB_Z0)" = minecraft:stone ] || fail "the stone under the empty bucket changed"
+# A filled bucket places its fluid on a stone face. A two-block pillar keeps the
+# placed fluid above the eye, so the collecting air click crosses it while the
+# block pick finds nothing solid within reach behind it.
+place $AB_X0 101 $AB_Z0 minecraft:stone
+end "setblock $AB_X0 102 $AB_Z0 minecraft:air" >/dev/null
+ctl wait 2
+ctl command "clear @s" >/dev/null
+ctl give bigreactors:yellorium_bucket 1 >/dev/null || fail "give bigreactors:yellorium_bucket failed"
+ctl wait 5
+ctl select bigreactors:yellorium_bucket || fail "the yellorium bucket is not in the hotbar"
+ctl wait 2
+[ "$(inventory_count bigreactors:yellorium_bucket)" -ge 1 ] || fail "the yellorium bucket is not in the inventory"
+ctl look-at-block $AB_X0 101 $AB_Z0 up >/dev/null 2>&1 || true
+ctl interact $AB_X0 101 $AB_Z0 up >/dev/null || fail "the stone did not take the bucket click"
+ctl wait 2
+placed=$(block_name $AB_X0 102 $AB_Z0)
+echo "  the yellorium bucket placed: $placed"
+if [ "${SELFTEST:-}" = fluids ]; then
+    echo "  SELFTEST: expecting air after placing the bucket (selftest: must fail)"
+    [ "$placed" = minecraft:air ] || fail "SELFTEST: the bucket placed $placed, as it must (selftest: must fail)"
+else
+    [ "$placed" = bigreactors:yellorium ] || fail "the bucket did not place bigreactors:yellorium, got $placed"
+fi
+# The frame, in the same leg: the tinted fluid surface in front of the camera.
+mkdir -p "$SHOT_DIR"
+ctl look-at $AB_X0.5 102.5 $AB_Z0.5 >/dev/null 2>&1 || true
+ctl screenshot "$SHOT_DIR/fluids.png" >/dev/null 2>&1 \
+    || fail "the screenshot failed (offscreen renderer): $SHOT_DIR/fluids.png"
+echo "  shot: $SHOT_DIR/fluids.png (the placed yellorium fluid on the pillar)"
+# An empty bucket collects the source back: an air click whose ray crosses it.
+ctl command "clear @s" >/dev/null
+ctl give minecraft:bucket 1 >/dev/null
+ctl wait 5
+ctl select minecraft:bucket || fail "the empty bucket is not in the hotbar"
+ctl wait 2
+ctl look-at $AB_X0.5 102.5 $AB_Z0.5 >/dev/null 2>&1 || true
+ctl wait 2
+ctl use-item || fail "the fluid did not take the bucket click"
+ctl wait 4
+echo "  after the pickup click: $(ctl block $AB_X0 102 $AB_Z0)"
+[ "$(inventory_count bigreactors:yellorium_bucket)" -ge 1 ] || fail "the pickup did not make a yellorium bucket"
+# The whole family: every one of the ten buckets places its own fluid block.
+# A one-block pillar each, as the round trip's: the top face is above the floor,
+# so the aim ray never grazes the floor block in front of it.
+i=0
+for f in yellorium cyanite blutonium magentite verderium rossinite cryomisi tangerium redfrigium steam; do
+    fx=$((AB_X0 + 2 * i)); fz=-4
+    place $fx 101 $fz minecraft:stone
+    end "setblock $fx 102 $fz minecraft:air" >/dev/null
+    ctl command "clear @s" >/dev/null
+    ctl give "bigreactors:${f}_bucket" 1 >/dev/null || fail "give bigreactors:${f}_bucket failed"
+    ctl wait 5
+    ctl select "bigreactors:${f}_bucket" || fail "the ${f} bucket is not in the hotbar"
+    ctl wait 2
+    end "tp @s $fx.5 101 $((fz - 1)).5" >/dev/null
+    ctl wait 3
+    if ! reply=$(ctl interact $fx 101 $fz up); then
+        echo "  interact at $fx 101 $fz: $reply"
+        fail "the stone did not take the ${f} bucket click"
+    fi
+    ctl wait 2
+    got=$(block_name $fx 102 $fz)
+    echo "  $f bucket -> $got"
+    [ "$got" = "bigreactors:$f" ] || fail "the ${f} bucket placed '$got'"
+    i=$((i + 1))
+done
+
+echo "== AC: the yellorite ore blocks - drops parsed, stone control =="
+# The jar's yellorite_ore and deepslate_yellorite_ore loot tables are
+# alternatives[silk_touch -> the block, otherwise raw_yellorium with fortune
+# ore_drops + explosion_decay]; both are DropExperienceBlock-strength blocks
+# (hardness/resistance 3.0, 0 xp) and the jar tags both needs_iron_tool.
+# Broken in survival with an iron pickaxe each must drop raw yellorium; the
+# stone control drops cobblestone (26.3's stone table - the brief said
+# minecraft:stone, the artefact drops cobblestone without silk touch) and no
+# raw yellorium, so the ore assertion cannot pass vacuously.
+AC_Z=-22
+AC_ORE_X=136
+AC_DEEP_X=138
+AC_STONE_X=140
+for entry in "$AC_ORE_X bigreactors:yellorite_ore" "$AC_DEEP_X bigreactors:deepslate_yellorite_ore" "$AC_STONE_X minecraft:stone"; do
+    x=${entry%% *}
+    id=${entry#* }
+    if [ "$id" = minecraft:stone ]; then
+        place "$x" 101 "$AC_Z" "$id"
+    else
+        ctl command "clear @s" >/dev/null
+        ctl give "$id" 1 >/dev/null || fail "give $id failed"
+        ctl wait 3
+        [ "$(inventory_count "$id")" -ge 1 ] || fail "$id is not in the inventory after give"
+        place "$x" 101 "$AC_Z" "$id"
+    fi
+done
+echo "  read back: $(block_name $AC_ORE_X 101 $AC_Z), $(block_name $AC_DEEP_X 101 $AC_Z), $(block_name $AC_STONE_X 101 $AC_Z)"
+end "tp @s ${AC_DEEP_X}.5 101 $((AC_Z + 3)).5" >/dev/null
+ctl wait 6
+ctl look-at $AC_DEEP_X 101 $AC_Z >/dev/null 2>&1 || true
+mkdir -p "$SHOT_DIR"
+ctl screenshot "$SHOT_DIR/ores.png" >/dev/null 2>&1 \
+    || fail "the screenshot failed (offscreen renderer): $SHOT_DIR/ores.png"
+echo "  shot: $SHOT_DIR/ores.png (the two ore blocks and the stone control on the arena floor)"
+
+ctl command "gamemode survival @s" >/dev/null
+ctl command "clear @s" >/dev/null
+ctl give minecraft:iron_pickaxe 1 >/dev/null
+ctl wait 4
+ctl select minecraft:iron_pickaxe >/dev/null
+ctl wait 2
+break_one() { # X LABEL
+    end "tp @s ${1}.5 101 $((AC_Z + 2)).5" >/dev/null
+    ctl wait 6
+    ctl look-at-block "$1" 101 "$AC_Z" >/dev/null 2>&1 || true
+    reply=$(ctl break "$1" 101 "$AC_Z") || fail "cannot break the $2: $reply"
+    echo "  $2: $reply"
+}
+break_one $AC_STONE_X minecraft:stone
+[ "$(jq -r '.drops["minecraft:cobblestone"] // 0' <<<"$reply")" -ge 1 ] \
+    || fail "the stone control dropped no cobblestone: $reply"
+[ "$(jq -r '.drops["bigreactors:raw_yellorium"] // 0' <<<"$reply")" -eq 0 ] \
+    || fail "the stone control dropped raw yellorium: $reply"
+ore_drops() { # X LABEL
+    break_one "$1" "$2"
+    got=$(jq -r '.drops["bigreactors:raw_yellorium"] // 0' <<<"$reply")
+    if [ "${SELFTEST:-}" = ore ]; then
+        echo "  SELFTEST: expecting no raw yellorium from $2 (selftest: must fail)"
+        [ "$got" -eq 0 ] || fail "SELFTEST: the $2 dropped $got raw yellorium, as it must (selftest: must fail)"
+    else
+        [ "$got" -ge 1 ] || fail "the $2 dropped no raw yellorium: $reply"
+    fi
+}
+ore_drops $AC_ORE_X bigreactors:yellorite_ore
+ore_drops $AC_DEEP_X bigreactors:deepslate_yellorite_ore
+ctl command "gamemode creative @s" >/dev/null
+ctl command "clear @s" >/dev/null
+ctl wait 3
+
+echo "== AD: the anglesite and benitoite ore blocks - drops parsed, stone control =="
+# The jar's anglesite_ore and benitoite_ore loot tables are the yellorite
+# shape: alternatives[silk_touch -> the block, otherwise the crystal with
+# fortune ore_drops + explosion_decay]. Upstream registers them through the
+# same ModOreBlock (3.0/3.0 strength, stone sound, requires tool) and the jar
+# tags both needs_iron_tool. Broken in survival with an iron pickaxe each must
+# drop its crystal; the second stone control drops cobblestone and no crystal.
+AD_Z=-22
+AD_ANG_X=144
+AD_BEN_X=146
+AD_STONE_X=148
+for entry in "$AD_ANG_X bigreactors:anglesite_ore" "$AD_BEN_X bigreactors:benitoite_ore" "$AD_STONE_X minecraft:stone"; do
+    x=${entry%% *}
+    id=${entry#* }
+    if [ "$id" = minecraft:stone ]; then
+        place "$x" 101 "$AD_Z" "$id"
+    else
+        ctl command "clear @s" >/dev/null
+        ctl give "$id" 1 >/dev/null || fail "give $id failed"
+        ctl wait 3
+        [ "$(inventory_count "$id")" -ge 1 ] || fail "$id is not in the inventory after give"
+        place "$x" 101 "$AD_Z" "$id"
+    fi
+done
+echo "  read back: $(block_name $AD_ANG_X 101 $AD_Z), $(block_name $AD_BEN_X 101 $AD_Z), $(block_name $AD_STONE_X 101 $AD_Z)"
+end "tp @s ${AD_BEN_X}.5 101 $((AD_Z + 3)).5" >/dev/null
+ctl wait 6
+ctl look-at $AD_BEN_X 101 $AD_Z >/dev/null 2>&1 || true
+mkdir -p "$SHOT_DIR"
+ctl screenshot "$SHOT_DIR/ores2.png" >/dev/null 2>&1 \
+    || fail "the screenshot failed (offscreen renderer): $SHOT_DIR/ores2.png"
+echo "  shot: $SHOT_DIR/ores2.png (the anglesite and benitoite ores and the stone control on the arena floor)"
+
+ctl command "gamemode survival @s" >/dev/null
+ctl command "clear @s" >/dev/null
+ctl give minecraft:iron_pickaxe 1 >/dev/null
+ctl wait 4
+ctl select minecraft:iron_pickaxe >/dev/null
+ctl wait 2
+break_one $AD_STONE_X minecraft:stone
+[ "$(jq -r '.drops["minecraft:cobblestone"] // 0' <<<"$reply")" -ge 1 ] \
+    || fail "the second stone control dropped no cobblestone: $reply"
+[ "$(jq -r '.drops["bigreactors:anglesite_crystal"] // 0' <<<"$reply")" -eq 0 ] \
+    || fail "the second stone control dropped an anglesite crystal: $reply"
+[ "$(jq -r '.drops["bigreactors:benitoite_crystal"] // 0' <<<"$reply")" -eq 0 ] \
+    || fail "the second stone control dropped a benitoite crystal: $reply"
+ore2_drops() { # X LABEL CRYSTAL
+    break_one "$1" "$2"
+    got=$(jq -r --arg c "bigreactors:$3" '.drops[$c] // 0' <<<"$reply")
+    if [ "${SELFTEST:-}" = ores2 ]; then
+        echo "  SELFTEST: expecting no $3 from $2 (selftest: must fail)"
+        [ "$got" -eq 0 ] || fail "SELFTEST: the $2 dropped $got $3, as it must (selftest: must fail)"
+    else
+        [ "$got" -ge 1 ] || fail "the $2 dropped no $3: $reply"
+    fi
+}
+ore2_drops $AD_ANG_X bigreactors:anglesite_ore anglesite_crystal
+ore2_drops $AD_BEN_X bigreactors:benitoite_ore benitoite_crystal
+ctl command "gamemode creative @s" >/dev/null
+ctl command "clear @s" >/dev/null
+ctl wait 3
+
+echo "== AE: ore worldgen - the carried features generate in fresh chunks =="
+# The jar's four ore features (yellorite, deepslate yellorite, anglesite,
+# benitoite) are carried as 26.3 configured and placed features, and its four
+# bigreactors:oregen_* biome modifiers are rewritten to neoforge:add_features
+# (the type the pin reads; upstream's OreBiomeModifier appends the placed
+# feature to UNDERGROUND_ORES, which add_features does too). Each count below is
+# a `fill ... replace <ore>` command's own success count, so it counts the ore
+# blocks the generator wrote; a chunk with none answers "No blocks were filled".
+
+ore_count() { # DIM X1 Y1 Z1 X2 Y2 Z2 BLOCK -> the fill's success count (0 when none)
+    local dim=$1 x1=$2 y1=$3 z1=$4 x2=$5 y2=$6 z2=$7 block=$8 reply text n
+    reply=$(ctl command "execute in $dim run fill $x1 $y1 $z1 $x2 $y2 $z2 minecraft:air replace $block")
+    text=$(jq -r '.chat[]?' <<<"$reply")
+    if grep -q 'Successfully filled' <<<"$text"; then
+        n=$(grep -o 'Successfully filled [0-9]* block' <<<"$text" | head -1 | grep -o '[0-9]*')
+        echo "${n:-0}"
+    elif grep -q 'No blocks were filled' <<<"$text"; then
+        echo 0
+    else
+        fail "the $dim fill for $block did not report: $reply"
+    fi
+}
+
+ore_chunk() { # DIM CX CZ BLOCK Y1 Y2 -> the ore count in that chunk's column band
+    local dim=$1 cx=$2 cz=$3 block=$4 y=$5 y2=$6 x1 z1 x2 z2 band_top total=0 n
+    x1=$((cx * 16)); z1=$((cz * 16)); x2=$((x1 + 15)); z2=$((z1 + 15))
+    while [ "$y" -le "$y2" ]; do
+        band_top=$((y + 63))
+        if [ "$band_top" -gt "$y2" ]; then band_top=$y2; fi
+        n=$(ore_count "$dim" "$x1" "$y" "$z1" "$x2" "$band_top" "$z2" "$block")
+        total=$((total + n))
+        y=$((band_top + 1))
+    done
+    echo "$total"
+}
+
+wait_chunk() { # X Z -> wait until the chunk holding X,Z is loaded
+    local i
+    for i in $(seq 1 240); do
+        if [ "$(ctl block "$1" 0 "$2" | jq -r '.loaded // false')" = true ]; then
+            return 0
+        fi
+        ctl wait 5 >/dev/null
+    done
+    fail "the chunk at $1 $2 never loaded"
+}
+
+# The configured feature alone: on command, its blob replaces stone.
+end "fill 96 140 -4 104 148 4 minecraft:stone" >/dev/null
+ctl wait 2
+reply=$(ctl command "execute in minecraft:the_end run place feature bigreactors:yellorite_ore 100 144 0")
+echo "  place feature bigreactors:yellorite_ore: $(jq -r '.chat[0] // empty' <<<"$reply")"
+probe=$(ore_count minecraft:the_end 92 136 -8 108 152 8 bigreactors:yellorite_ore)
+echo "  the placed blob: $probe bigreactors:yellorite_ore in the stone cube"
+[ "$probe" -ge 1 ] || fail "place feature bigreactors:yellorite_ore placed no ore: the carried configured feature does not decode or place"
+
+# The overworld: yellorite (5 x 9 at absolute 0..32) and deepslate yellorite
+# (3 x 9 at -64..-48) in a fresh chunk.
+ctl command "execute in minecraft:overworld run tp @s 5000 150 5000" >/dev/null
+wait_chunk 5000 5000
+ow_x=312; ow_z=312
+ow_yellorite=$(ore_chunk minecraft:overworld $ow_x $ow_z bigreactors:yellorite_ore -8 35)
+ow_deepslate=$(ore_chunk minecraft:overworld $ow_x $ow_z bigreactors:deepslate_yellorite_ore -64 -45)
+echo "  overworld chunk $ow_x,$ow_z: yellorite_ore $ow_yellorite, deepslate_yellorite_ore $ow_deepslate"
+ctl look-at 5000 60 5000 >/dev/null 2>&1 || true
+ctl wait 2
+mkdir -p "$SHOT_DIR"
+ctl screenshot "$SHOT_DIR/worldgen-overworld.png" >/dev/null 2>&1 \
+    || fail "the screenshot failed (offscreen renderer): $SHOT_DIR/worldgen-overworld.png"
+echo "  shot: $SHOT_DIR/worldgen-overworld.png (the generated overworld chunk the ores were counted in)"
+if [ "${SELFTEST:-}" = worldgen ]; then
+    echo "  SELFTEST: expecting no yellorite in the fresh overworld chunk (selftest: must fail)"
+    [ "$ow_yellorite" -eq 0 ] || fail "SELFTEST: the chunk has $ow_yellorite yellorite ore, as it must (selftest: must fail)"
+else
+    [ "$ow_yellorite" -ge 1 ] || fail "no yellorite ore in the fresh overworld chunk: the placed feature or its biome modifier is not applied"
+    [ "$ow_deepslate" -ge 1 ] || fail "no deepslate yellorite ore in the fresh overworld chunk"
+fi
+
+# The nether: benitoite (10 x 9 at 3..126) in a fresh chunk.
+ctl command "execute in minecraft:the_nether run tp @s 8 64 8" >/dev/null
+wait_chunk 8 8
+nether_benitoite=$(ore_chunk minecraft:the_nether 0 0 bigreactors:benitoite_ore 0 127)
+echo "  nether chunk 0,0: benitoite_ore $nether_benitoite"
+ctl look-at 8 40 8 >/dev/null 2>&1 || true
+ctl wait 2
+ctl screenshot "$SHOT_DIR/worldgen-nether.png" >/dev/null 2>&1 \
+    || fail "the screenshot failed (offscreen renderer): $SHOT_DIR/worldgen-nether.png"
+echo "  shot: $SHOT_DIR/worldgen-nether.png (the generated nether chunk the benitoite was counted in)"
+[ "$nether_benitoite" -ge 1 ] || fail "no benitoite ore in the fresh nether chunk: the placed feature or its biome modifier is not applied"
+
+# The end island: anglesite (10 x 9 at 5..200) over four chunks, because a
+# 5..200 origin only meets end stone near the island's own height.
+ctl command "execute in minecraft:the_end run tp @s 8 90 8" >/dev/null
+wait_chunk 8 8
+end_anglesite=0
+for corner in "0 0" "1 0" "0 1" "1 1"; do
+    cx=${corner% *}; cz=${corner#* }
+    n=$(ore_chunk minecraft:the_end $cx $cz bigreactors:anglesite_ore 0 127)
+    end_anglesite=$((end_anglesite + n))
+done
+echo "  end island chunks 0..1 x 0..1: anglesite_ore $end_anglesite"
+ctl look-at 8 50 8 >/dev/null 2>&1 || true
+ctl wait 2
+ctl screenshot "$SHOT_DIR/worldgen-end.png" >/dev/null 2>&1 \
+    || fail "the screenshot failed (offscreen renderer): $SHOT_DIR/worldgen-end.png"
+echo "  shot: $SHOT_DIR/worldgen-end.png (the end island chunks the anglesite was counted in)"
+[ "$end_anglesite" -ge 1 ] || fail "no anglesite ore under the end island: the placed feature or its biome modifier is not applied"
+
+echo "PASS: every carried block and item is give-able and place-able, an unknown id is refused, every carried shaped recipe and the two shapeless glass-to-casing recycles craft with their declared id and count and consume their ingredients (two wrong-ingredient controls stay empty), the four graphite cooking recipes produce graphite, every block drops itself, the 3x3x3 reactor forms and holds the upstream 126.8 FE/t and 0.028 mB/t with a working tap and a receive face, and a 3x3x3 energizer forms at 683212743470724 FE, refuses FE while off, charges from the reactor's tap when on, pushes its FE into the reactor through its output port, scales to 27x at 5x5x5, stops pushing when switched off, and keeps its readout across an unrelated break while a broken shell is re-proven, one energizer serves two adjacent reactors, and a tick that invalidates five machines runs only the budgeted four fresh scans while a status read outside a tick still scans, a tank with room for one ingot keeps the other three of a stack in the port, a machine rebuilt smaller leaves its detached old port inert while the new one still passes FE, a two-controller machine serves each port once a tick and none while off, a two-controller reactor simulates once at ~126.8 FE/t and ~0.028 mB/t read from both controllers, insertion 50 steadies at the predicted ~90.3 FE/t with halved burn, 100 stops fuel use while stored heat radiates, 0 reproduces 126.8 FE/t, and solid moderators in the crossed cells move a 5x3x5 from the predicted air-only ~145.8 FE/t to the predicted iron ~295.4 FE/t at the same fuel burn, and the reinforced variant forms a 3x3x3 holding 810000 FE (30000 x 27 x 1.0) and steadies at the predicted ~158.5 FE/t with the same heats and burn, reactor glass panels in basic and reinforced shells form at 27 parts with unchanged capacities (216000 and 810000 FE) and the unchanged steady rates, wrong-variant glass and interior glass are refused with their exact unformed readouts, charging ports in basic and reinforced shells form at 27 parts with unchanged capacities (216000 and 810000 FE), wrong-variant charging ports are refused and restore, a stone in a charging port takes no FE and ejects to the output slot, and in the harness game a battery gains exactly 250 FE/t from a basic port and 25,000 FE/t from a reinforced port and ejects full to the output slot at exactly its capacity, an energizer with a charging port in its shell forms at 683212743470724 FE with the port counted as a part, a wrong-machine charging port and an interior charging port are refused and restore, a stone in the energizer charging port takes no FE and ejects to the output slot, and in the harness game a battery in an off energizer reads exactly 0 FE while one active tick at the uncapped gate rate fills and ejects it at exactly 600000 FE as the energizer buffer falls by exactly 600000 FE, an energizer with a status display in its shell forms at 683212743470724 FE with status displays 1, a wrong-machine reactor part in its shell and a status display in its interior are refused and restore, and the display reads exactly 0/683212743470724 FE with active false before a charge and exactly the controller's frozen energy, capacity and active state after it, while the basic 3x3x3 in the same run still makes 126.8 FE/t, and a graphite storage block gives, places and drops itself, crafts from 9 graphite ingots and unpacks to 9, and a coal block smelts and blasts into one in a furnace and a blast furnace with its ingredients consumed, and a cyanite storage block gives, places and drops itself, crafts from 9 cyanite ingots and unpacks to 9 with its ingredients consumed, and a yellorium storage block gives, places and drops itself, crafts from 9 yellorium ingots and unpacks to 9 with its ingredients consumed, and raw yellorium gives, stores nine-to-one in a raw yellorium block that gives, places and drops itself, and smelts and blasts into one yellorium ingot with its input consumed, and a blutonium storage pair gives, places and drops itself, crafts from 9 blutonium ingots and unpacks to 9 with its ingredients consumed, and a magentite storage pair gives, places and drops itself, crafts from 9 magentite ingots and unpacks to 9 with its ingredients consumed, and the ludicrite, ridiculite, inanite and insanite storage pairs each give, place and drop themselves with no crafting recipes carried (the jar has none for these metals), and anglesite and benitoite crystals and the energy core give and read back, and the energy core and energizer cell shaped recipes craft with their declared ids and counts consuming their ingredients (the energizer cell recipe the jar carries against the previously recipe-less cell block), and a tall reinforced reactor with no access port burns past 2000 mB of waste with the tank intact and frozen exact at insertion 100, then ejects exactly 1000 mB per cyanite ingot into the restored port output slot and resumes burning 1:1 with a rising FE buffer, and a 3x7x3 reprocessor forms with one of each part, refuses a single waste ingot, then turns 2 cyanite ingots and 1000 mB of water into one blutonium ingot for exactly 1000 FE, and a 5x5x5 fluidizer forms with one solid injector, turns a cyanite ingot into 1000 mB for exactly 1000 FE and a cyanite block into 9000 mB more for exactly 9000 FE, pauses with no FE, mixes yellorium and blutonium into 2000 mB verderium for exactly 4000 FE with two solid injectors, and refuses a solid+fluid injector pair, and a 5x5x5 turbine forms with three shafts, four blades and four iron coils, takes the controller's on switch and the bearing's inductor, and on steam from an active reactor its rotor speed and FE rise from zero while the power tap holds FE, and a 7x5x5 reinforced turbine forms as the reinforced variant holding 2780000 FE at a 50000000 FE/t extraction rate (against the basic 840000 and 50000 read in the same run), its charging port counts as a part at 25000 FE/t and ejects its stone to the output slot, and a creative steam generator fills a closed turbine's 13000 mB tank with no reactor, and a redstone port in a spinning turbine's shell drives its comparator, wire and lamp from a rotor-speed output sensor, stops above its threshold and honours its between band, while an on/off input sensor switches the turbine from a redstone block and its pulse behaviour toggles on the rising edge only, and the reinforced variant's redstone port drives its comparator, wire and lamp from a zero-speed output sensor and stops above its threshold, and a redstone port's energy, coolant and vapor output sensors read the buffer's percentage and both tanks at their exact status values (crossing zero once the buffer charges from a fresh controller), while its coil and flow-regulator input sensors set the inductor, the saved intake rate from the signal, its level and a rising-edge augment and reduce, and the reactor's redstone port drives its comparator, wire and lamp from fuel-amount, heat, richness, waste and energy output sensors while its control-rod input sets the insertion from the signal and a level and its eject-waste pulse forces cyanite into the access port in manual mode (automatic ejection resumes without a pulse), and the reinforced variant's port is its own shell part (a wrong-variant port is a hole), and a creative water generator in a reinforced passive reactor's shell fills its coolant tank from zero while the steam stays put and the passive coolant sensor keeps its 0..0 band driving the wire, and a fluid access port in a reinforced passive reactor's shell forms as a part whose input face refuses a water bucket while a seeded 1000 mB of yellorium fuel fluid moves 1:1 into the reactor, and whose output face receives the reactor's 3000 mB of waste and pushes it into an adjacent fluid tank, and the mod's ten world fluids are declared with their buckets, a yellorium bucket places bigreactors:yellorium on a stone face and an empty bucket collects it back while an empty bucket on stone places nothing, and every one of the ten buckets places its own fluid block, and the yellorite ore blocks drop raw yellorium in survival while a stone control drops cobblestone and no raw yellorium, and the anglesite and benitoite ore blocks drop their crystals in survival while a second stone control drops cobblestone and no crystal, and the four ore features generate in fresh chunks (yellorite and deepslate yellorite in an overworld chunk, benitoite in a nether chunk, anglesite under the end island) while the configured feature places its blob on command"

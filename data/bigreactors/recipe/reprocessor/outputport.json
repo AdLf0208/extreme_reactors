@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "C": "bigreactors:reprocessorcasing",
+    "1": "minecraft:dispenser",
+    "2": "minecraft:lapis_block",
+    "3": "minecraft:chest"
+  },
+  "pattern": [
+    "C2C",
+    "313",
+    "C2C"
+  ],
+  "result": {
+    "count": 1,
+    "id": "bigreactors:reprocessoroutputport"
+  }
+}

@@ -1,6 +1,6 @@
 id = "bigreactors"
 name = "Extreme Reactors"
-version = "0.2.14"
+version = "0.2.37"
 description = """A port of Extreme Reactors for Horizon: the book's first reactor (basic and reinforced variants) and the energizer.
 A 3x3x3 basic reactor of casing, one fuel rod under a control rod, a controller, a solid access
 port and an active FE power tap forms from the blocks themselves and runs the jar's own passive
@@ -18,8 +18,8 @@ moderation and heat conductivity, so a 5x3x5 with one rod and an iron-filled int
 296 FE/t where the same reactor air-only makes about 148 FE/t. The reinforced variant carries its six
 blocks (30,000 FE per part at generation efficiency 1.0 and a 50,000,000 FE/t extraction rate, at most
 32x48x32 from the config defaults): a reinforced 3x3x3 steadies at about 158.5 FE/t with an 810,000 FE
-buffer, where the basic 3x3x3 steadies at 126.8 FE/t with 216,000 FE. The turbine, reprocessor, fluidizer,
-fluids, ores, waste ejection and the GUIs are not ported yet."""
+buffer, where the basic 3x3x3 steadies at 126.8 FE/t with 216,000 FE. The turbine is a fifth multiblock: a 3..5 by 3..10 by 3..5 box of its own parts (the reinforced variant 32x32x32 at the config defaults) with one rotor bearing, a rotor of shafts and blades, an inductor made of coil blocks (iron, gold, copper or netherite storage blocks), a controller, a steam fluid port, an FE power tap and an item charging port; steam fed from a reactor in active (steam) mode spins the rotor and the engaged inductor turns it into FE, and a creative steam generator fills the tank on its own. A redstone port publishes a redstone signal from its configured sensor (rotor speed, energy percentage, coolant or vapor amount, above, below or between a value) or drives the turbine from an input signal (the active switch, the induction coils, the flow regulator); its sensor is set by command because the GUI is not ported. A redstone port on the reactor publishes a signal from its own sensor (fuel, waste, casing or fuel heat, fuel richness, energy percentage, coolant or vapor amounts, above, below or between a value) or drives the reactor from an input signal (on/off, control-rod insertion, waste ejection), and the reactor's waste-ejection setting (automatic by default) decides whether the refuel cycle ejects on its own or only on the port's pulse. The reinforced variant carries the same block set with its own numbers (20,000 FE per part at 1.0 efficiency, a 50,000,000 FE/t extraction rate, 2,000 mB/t intake). The reactor's active mode is its own: a reinforced fluid port in the shell makes it boil water into steam instead of making FE. Fluid mixing recipes and fluid moderators, ores and the GUIs are not ported yet. Cyanite ingots ejected from waste store nine-to-one in a
+cyanite storage block and unpack the same way. Yellorium ingots likewise store nine-to-one in a yellorium storage block, and raw yellorium stores nine-to-one in its own storage block and smelts or blasts into a yellorium ingot. Blutonium ingots likewise store nine-to-one in a blutonium storage block, and magentite ingots in a magentite storage block. Ludicrite, ridiculite, inanite and insanite ingots and storage blocks are carried as give-able pairs with no crafting recipes (the jar has none for these metals), and anglesite and benitoite crystals plus the energy core are carried with the energizer cell and energy core recipes they unlock. The reprocessor is a third multiblock: a fixed 3x7x3 shell of its own parts around an air interior with one controller, waste injector, fluid injector, output port, power port and collector, processing 2 cyanite ingots and 1000 mB of water into a blutonium ingot over 40 ticks at 25 FE a tick. The fluidizer is a fourth multiblock: a 3..16 block box of its parts around an air interior with one or two solid injectors or two fluid injectors, a 50,000 FE input buffer and an interior-sized output tank, running the jar's solid rows (an ingot or block into 1,000 or 9,000 mB of its fluid) and solid mixing rows (two solids into verderium, cryomisi or tangerium) at 25 FE a tick times the result's thousand-mB multiplier; the mod's own fluids are declared by the port. The ten fluids also exist in the world: yellorium, cyanite, blutonium, magentite, verderium, rossinite, cryomisi, tangerium, redfrigium and steam each have a fluid block (named after the fluid, the jar's <name>_fluid), a flowing form and a <name>_bucket, so a bucket places a fluid and an empty bucket collects it back."""
 authors = ["ZeroNoRyouki", "AdLf0208"]
 # A native mod: Rust in src/, compiled by the launcher against the game build [native] pins,
 # beside the data/ and assets/ of the same package. The id is the resource namespace and the
@@ -34,5 +34,5 @@ capabilities = ["registries"]
 
 [native]
 game = "26.3"
-horizon = "11cd4438f756aa5ed1fb90802dfde0cf7a9e38be"
-mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
+horizon = "c666da0ce8ba97d5542e9d321d40f9df10455e29"
+mixins = "4b21053b491513f3991272cca1898e39889de06c"

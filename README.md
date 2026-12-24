@@ -14,10 +14,10 @@ One flat **`.hmod`** (`bigreactors.hmod`), the SDK format of 2026-11-18: content
 code in one package, so nothing else has to be installed.
 
 ```text
-horizon-mod.toml     the only manifest: id, version 0.2.14, api 0.2, the [native] pins
+horizon-mod.toml     the only manifest: id, version 0.2.37, api 0.2, the [native] pins
 Cargo.toml           one crate; the only dependency is horizon-mod-api from .horizon/sdk/
 src/lib.rs           the one #[mod_api::horizon_mod] impl Hooks (glue and Parts)
-src/runtime.rs       the pure reactor and energizer logic, 94 tests
+src/runtime.rs       the pure reactor, energizer, turbine, reprocessor, fluidizer and redstone logic, 146 tests
 assets/bigreactors/  carried blockstates, models, textures, item definitions and lang
 data/bigreactors/    carried block/item declarations, loot, recipes, a creative tab
 data/c/              the c:ingots/yellorium and c:ingots/graphite item tags
@@ -54,6 +54,21 @@ LICENSE, LICENSE-NOTICE.md, icon.png
   reactor's controller is also a receive face, so one machine can feed the other.
 - `/bigreactors status <pos>` prints a read-only view of any of the blocks
   (upstream has no command; this is the harness and player view).
+- `/bigreactors redstone <pos> <sensor> <behavior> <value> [value2]` sets a redstone
+  port's sensor as its GUI would, for every sensor the jar declares: the inputs
+  `inputActive`, `inputEngageCoils` and `inputFlowRegulator`, and the outputs
+  `outputRotorSpeed`, `outputEnergyAmount`, `outputCoolantAmount` and
+  `outputVaporAmount`, each with the behaviours upstream offers it
+  (`SetFromSignal`/`ToggleOnPulse` for active and coils,
+  `SetFromSignal`/`SetFromSignalLevel`/`SetOnPulse`/`AugmentOnPulse`/`ReduceOnPulse`
+  for the flow regulator, `ActiveWhileAbove`/`ActiveWhileBelow`/`ActiveWhileBetween`
+  for the outputs). The setting lives in the port's own block entity; an output
+  sensor drives the block's redstone signal (15 while its test passes, on every
+  face) and an input sensor reads the power reaching the port.
+- **The creative water generator**: `reinforced_reactorcreativewatergenerator`
+  is a reinforced shell part that keeps the reactor's coolant tank filled -
+  1,000 mB of water a tick, bounded by the shared water/steam capacity, while
+  the reactor is switched on.
 - **Control-rod insertion**: `/bigreactors insertion <controller> <0-100>` sets
   every assembly's insertion (upstream's GUI slider, set-all). Radiation and
   fuel use both scale by (100 - insertion) / 100: at 50% the book's reactor
@@ -96,23 +111,85 @@ LICENSE, LICENSE-NOTICE.md, icon.png
   `/bigreactors status` on the display reads the machine master's exact
   energy, capacity and active state; a status display in the interior or a
   reactor part in its shell refuses the formation.
-- Carried content: the twenty-two blocks with their own models and textures, yellorium
-  and graphite ingots, sixteen shaped block recipes plus two shapeless glass
+- **The turbine** (0.2.26, reinforced set 0.2.27): a 3..5 by 3..10 by 3..5 box
+  of `basic_turbine*` parts (housing, glass, controller, rotor bearing, rotor
+  shaft, rotor blade, active fluid port, active power tap, charging port) with
+  exactly one controller and one bearing; the `reinforced_turbine*` set is the
+  same machine with its own numbers and a 32x32x32 box at the config defaults
+  (20,000 FE a part at 1.0 efficiency, a 50,000,000 FE/t extraction rate). A
+  rotor of shafts runs from the bearing to the far shell, blades beside its
+  first cell and coil blocks (iron, gold, copper or netherite storage blocks)
+  around the next make the inductor. Right-click the controller for on/off and
+  the bearing to engage or disengage the inductor; steam through the fluid port
+  spins the rotor, and the engaged inductor turns the rotor's kinetic energy
+  into FE, drained through the power tap (a charging port charges items from
+  the same buffer). A creative steam generator fills the tank with no reactor
+  at all. A redstone port publishes a redstone signal from its configured
+  sensor (rotor speed, energy percentage, coolant or vapor amount, above,
+  below or between a value) or drives the turbine from an input signal (the
+  active switch, the induction coils, the flow regulator); the sensor is set
+  by command because the jar's GUI is not ported.
+- **The reactor's active (steam) mode** (0.2.26): a reinforced active fluid
+  port in a formed reactor's shell switches it from making FE to boiling water
+  into steam. The port takes water in and gives steam out (right-click toggles
+  its direction), and the water/steam tanks share the reactor's fluid capacity.
+  A turbine beside it turns that steam into FE.
+- **The reactor's fluid access port** (0.2.32): `reinforced_reactorfluidaccessport`
+  is the reactor's fuel-injection port (the jar carries no basic one). It holds
+  an 8,000 mB fuel tank and an 8,000 mB waste tank: the input face takes the
+  mod's fuel fluid (yellorium) into the fuel tank, which the reactor drains 1:1
+  as fuel; the output face gives the waste (cyanite) the reactor ejects into it.
+  Right-click toggles input/output. A water bucket is refused (water is not a
+  fuel fluid). The package carries no container item for its own fluids, so the
+  fuel tank is filled by a pipe or the `/data` command in the harness.
+- **The mod's ten fluids as blocks and buckets** (0.2.33): `yellorium`, `cyanite`,
+  `blutonium`, `magentite`, `verderium`, `rossinite`, `cryomisi`, `tangerium`,
+  `redfrigium` and `steam` each register a fluid block (named after the fluid,
+  `bigreactors:<name>` - the jar calls its block `<name>_fluid`), its flowing form
+  and its `<name>_bucket`. A filled bucket places the fluid on a face; an empty
+  bucket collects a source back; an empty bucket on stone places nothing. The
+  fluids draw water's textures in the jar's own tint per fluid
+  (`ReactorFluidType.of`; steam is untinted), recorded in
+  `data/bigreactors/horizon/fluid/<name>.json`.
+- **The yellorite ores** (0.2.34): `yellorite_ore` and `deepslate_yellorite_ore`
+  are carried with the jar's blockstates, models, animated textures and loot
+  tables: broken without silk touch they drop `raw_yellorium` (fortune scales
+  it by the jar's `ore_drops` formula, explosions decay it), with silk touch
+  the block itself. Both are tagged `minecraft:needs_iron_tool`, as the jar
+  tags them. One raw yellorium smelts or blasts into one yellorium ingot.
+- **The anglesite and benitoite ores** (0.2.35): `anglesite_ore` and
+  `benitoite_ore` are carried with the jar's blockstates, models, animated
+  textures and loot tables: broken without silk touch they drop
+  `anglesite_crystal` / `benitoite_crystal` (fortune scales them by the jar's
+  `ore_drops` formula, explosions decay them), with silk touch the block
+  itself. Both are tagged `minecraft:needs_iron_tool`, as the jar tags them.
+- **The ores generate** (0.2.36): the jar's four ore worldgen families are
+  carried as 26.3 configured features (`worldgen/feature/`), placed features
+  (`worldgen/placed_feature/`, the jar's count 5/3/10/10, `in_square` and height
+  range) and biome modifiers. The jar's own `bigreactors:oregen_*` biome
+  modifier types are rewritten to `neoforge:add_features` (the type the pin
+  reads; upstream's modifier appends the feature to the `underground_ores`
+  step), so yellorite and deepslate yellorite generate in the overworld,
+  benitoite in the nether and anglesite in the end.
+- Carried content: the blocks with their own models and textures, the metal
+  ingots and crystals, sixteen shaped block recipes plus two shapeless glass
   recycles, graphite smelting/blasting from
   coal/charcoal, loot tables, the vanilla `minecraft:mineable/pickaxe` and
-  `minecraft:needs_stone_tool` tags, a creative tab and English names.
+  tool-tier tags, a creative tab and English names.
 
 A crafted chain exists: coal → graphite ingot; casing, controller, control rod,
 fuel rod, access port and power tap from iron/graphite/yellorium ingots
-(yellorium ingots come from yellorite ore, which is a worldgen gap — `give` them
-until then).
+(yellorium ingots come from yellorite ore, smelted or blasted from the ore or
+its raw drop, or crafted from a raw yellorium block's nine; the ore generates
+since 0.2.36, and `give` still works).
 
 ## What does not (see `notes.md` for the full gap list)
 
-- The **turbine**, **reprocessor** and **fluidizer** multiblocks; the reinforced
-  variant's fluid ports, passive tap and port recipes (steel-gated);
-  **fluids** (coolants, steam, active cooling);
-  **ores/worldgen**; the energizer's computer port and its cell
+- **Fluid mixing rows and fluid moderators**: the fluidizer's four fluid mixing
+  rows are not carried, and a fluid inside the reactor does not moderate (only
+  the registered solid blocks do). The reinforced
+  variant's passive tap and port recipes are steel-gated;
+  the energizer's computer port and its cell
   recipe (it needs the ore chain's crystals).
 - **Per-assembly insertion values** (one insertion for the whole reactor, as
   upstream's set-all; differing values per assembly are a gap), **fluid
@@ -123,28 +200,22 @@ until then).
 
 ## Build
 
-`cargo horizon-mod` reads `.horizon/sdk/` (fetched by any `cargo horizon-mod`
-command, never packed). `build-slot.sh` speaks the retired tools, so the SDK
-ladder runs **directly in the port** — with a build-slot lease around it when the
-campaign's compile slots are shared:
+The build is **hosted**: `ports/tools/gh-slice.sh prepare bigreactors` pushes the
+slice bytes to the author repo's `test/github-actions-bigreactors` branch, the
+workflow there runs the ladder (`cargo fmt --check`, clippy `-D warnings`, tests,
+the package build and a repeat build compared with `cmp`, `cargo horizon-mod
+check`/`fits`) and the in-game e2e, and `ports/tools/gh-slice.sh mirror` brings the
+logs back and deploys the `hmod-package-<runid>` artifact to `ports/bigreactors/bigreactors.hmod`.
+No local cargo/build/test/e2e runs on the dev host (owner ruling 2026-12-17);
+the shared build-slot registry is retired (`build-slot.sh`/`remote-slot.sh` are
+exit-77 stubs). Canonical procedure:
+`ports/_shared/github-actions-pipeline.md`; the workflow template is
+`ports/_shared/github-actions/template-pipeline.yml`.
 
-```sh
-cd ports/bigreactors
-CARGO_INCREMENTAL=0 cargo test                  # the pure runtime + glue tests
-CARGO_INCREMENTAL=0 cargo clippy --all-targets -- -D warnings
-cargo fmt --check                               # not --all: it would read the fetched SDK
-rm -f Cargo.lock                                # a packed lock changes the artifact
-CARGO_INCREMENTAL=0 cargo horizon-mod build     # -> target/horizon-mod/bigreactors.hmod
-cp target/horizon-mod/bigreactors.hmod ./bigreactors.hmod
-cargo horizon-mod check bigreactors.hmod
-cargo horizon-mod fits bigreactors.hmod --build nightly
-```
-
-The in-game scenario needs a game the launcher built with the package:
-`horizon-launcher native-build ports/bigreactors --instance <instance>
---trust-native-code`, then `GAME=<that horizon-client> tools/e2e.sh`
-(`SELFTEST=1` flips its trajectory assertion so it must fail). The 0.1.0 `.hnmod`
-run stands as the behaviour's evidence; see `VALIDATION.md`.
+The in-game scenario runs inside that hosted workflow (`tools/e2e.sh`,
+`--offscreen`): the workflow builds the game with the package through the
+launcher and the script drives it with `horizon-ctl`
+(`SELFTEST=1` flips its trajectory assertion so it must fail).
 
 ## Evidence
 

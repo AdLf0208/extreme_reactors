@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "C": "bigreactors:reprocessorcasing",
+    "1": "minecraft:piston",
+    "2": "minecraft:prismarine_crystals",
+    "3": "minecraft:lapis_lazuli"
+  },
+  "pattern": [
+    "C2C",
+    "313",
+    "C2C"
+  ],
+  "result": {
+    "count": 1,
+    "id": "bigreactors:reprocessorfluidinjector"
+  }
+}

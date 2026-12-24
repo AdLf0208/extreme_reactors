@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "key": {
+    "C": "bigreactors:cyanite_ingot",
+    "I": "minecraft:iron_ingot"
+  },
+  "pattern": [
+    "ICI"
+  ],
+  "result": {
+    "count": 1,
+    "id": "bigreactors:basic_turbinerotorblade"
+  }
+}

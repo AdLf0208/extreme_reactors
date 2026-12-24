@@ -1,0 +1,6 @@
+{
+  "type": "neoforge:add_features",
+  "biomes": "#minecraft:is_nether",
+  "features": "bigreactors:benitoite_ore",
+  "step": "underground_ores"
+}

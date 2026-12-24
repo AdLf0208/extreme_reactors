@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "G": "minecraft:glass",
+    "C": "bigreactors:fluidizercasing"
+  },
+  "pattern": [
+    "GCG"
+  ],
+  "result": {
+    "count": 1,
+    "id": "bigreactors:fluidizerglass"
+  }
+}
