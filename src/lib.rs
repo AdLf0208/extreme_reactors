@@ -1576,7 +1576,6 @@ impl Hooks for Mod {
             inputs: vec![PORT_INPUT_SLOT],
             outputs: vec![PORT_OUTPUT_SLOT],
             menu: None,
-            facing: None,
         };
         r.block_container(&port, access_container());
         r.block_container(&r_port, access_container());
@@ -1592,7 +1591,6 @@ impl Hooks for Mod {
             inputs: vec![CHARGE_INPUT_SLOT],
             outputs: vec![CHARGE_OUTPUT_SLOT],
             menu: None,
-            facing: None,
         };
         r.block_container(&charge_port, charging_container());
         r.block_container(&r_charge_port, charging_container());
@@ -1609,7 +1607,6 @@ impl Hooks for Mod {
             max_extract: capacity,
             insert_faces: [false; 6],
             extract_faces: [true; 6],
-            facing: None,
         };
         r.block_energy(&tap, tap_buffer(TAP_CAPACITY));
         r.block_energy(&r_tap, tap_buffer(R_TAP_CAPACITY));
@@ -1646,7 +1643,7 @@ impl Hooks for Mod {
             .build();
         r.block_entity_part(&energizer_status_kind, EnergizerStatusPart)
             .expect("a block entity type this mod declares takes its own part");
-        r.block_capability(&ENERGY, &energizer_port, |_, _, _, _, entity, offer| {
+        r.block_capability_offer(&ENERGY, &energizer_port, |_, _, _, _, entity, offer| {
             offer_when_present(entity, offer, |at| Box::new(PortEnergy { at }));
         });
         // The controller also answers the energy capability as a receive face, as upstream
@@ -1698,10 +1695,10 @@ impl Hooks for Mod {
             .expect("a block entity type this mod declares takes its own part");
         r.block_entity_part(&reinforced_charging_kind, ChargingPortPart)
             .expect("a block entity type this mod declares takes its own part");
-        r.block_capability(&ENERGY, &controller_block, |_, _, _, _, entity, offer| {
+        r.block_capability_offer(&ENERGY, &controller_block, |_, _, _, _, entity, offer| {
             offer_when_present(entity, offer, |at| Box::new(ReactorInput { at }));
         });
-        r.block_capability(
+        r.block_capability_offer(
             &ENERGY,
             &reinforced_controller_block,
             |_, _, _, _, entity, offer| {
@@ -1723,7 +1720,6 @@ impl Hooks for Mod {
             inputs: if input { vec![0] } else { Vec::new() },
             outputs: if input { Vec::new() } else { vec![0] },
             menu: None,
-            facing: None,
         };
         r.block_container(&repro_waste, one_slot(true));
         r.block_container(&repro_output, one_slot(false));
@@ -1757,10 +1753,10 @@ impl Hooks for Mod {
             .expect("a block entity type this mod declares takes its own part");
         r.block_entity_part(&repro_power_kind, ReprocessorPowerPart)
             .expect("a block entity type this mod declares takes its own part");
-        r.block_capability(&ENERGY, &repro_power, |_, _, _, _, entity, offer| {
+        r.block_capability_offer(&ENERGY, &repro_power, |_, _, _, _, entity, offer| {
             offer_when_present(entity, offer, |at| Box::new(ReprocessorPower { at }));
         });
-        r.block_capability(&FLUIDS, &repro_fluid, |_, _, _, _, entity, offer| {
+        r.block_capability_offer(&FLUIDS, &repro_fluid, |_, _, _, _, entity, offer| {
             offer_when_present(entity, offer, |at| Box::new(ReprocessorFluids { at }));
         });
         // The fluidizer (0.2.25): its fluids are the mod's own, declared here so a
@@ -1790,7 +1786,6 @@ impl Hooks for Mod {
                 inputs: vec![0],
                 outputs: Vec::new(),
                 menu: None,
-                facing: None,
             },
         );
         let fluidizer_tanks = {
@@ -1831,10 +1826,10 @@ impl Hooks for Mod {
             .expect("a block entity type this mod declares takes its own part");
         r.block_entity_part(&fluidizer_power_kind, FluidizerPowerPart)
             .expect("a block entity type this mod declares takes its own part");
-        r.block_capability(&ENERGY, &fluidizer_power, |_, _, _, _, entity, offer| {
+        r.block_capability_offer(&ENERGY, &fluidizer_power, |_, _, _, _, entity, offer| {
             offer_when_present(entity, offer, |at| Box::new(FluidizerPower { at }));
         });
-        r.block_capability(&FLUIDS, &fluidizer_output, |_, _, _, _, entity, offer| {
+        r.block_capability_offer(&FLUIDS, &fluidizer_output, |_, _, _, _, entity, offer| {
             offer_when_present(entity, offer, |at| Box::new(FluidizerOutputFluids { at }));
         });
         // The turbine (0.2.26; the reinforced set and the remaining parts in
@@ -1970,16 +1965,16 @@ impl Hooks for Mod {
             .expect("a block entity type this mod declares takes its own part");
         r.block_entity_part(&reactor_access_kind, ReactorFluidAccessPortPart)
             .expect("a block entity type this mod declares takes its own part");
-        r.block_capability(&FLUIDS, &turbine_fluid, |_, _, _, _, entity, offer| {
+        r.block_capability_offer(&FLUIDS, &turbine_fluid, |_, _, _, _, entity, offer| {
             offer_when_present(entity, offer, |at| Box::new(TurbineFluids { at }));
         });
-        r.block_capability(&FLUIDS, &rturbine_fluid, |_, _, _, _, entity, offer| {
+        r.block_capability_offer(&FLUIDS, &rturbine_fluid, |_, _, _, _, entity, offer| {
             offer_when_present(entity, offer, |at| Box::new(TurbineFluids { at }));
         });
-        r.block_capability(&FLUIDS, &reactor_fluid, |_, _, _, _, entity, offer| {
+        r.block_capability_offer(&FLUIDS, &reactor_fluid, |_, _, _, _, entity, offer| {
             offer_when_present(entity, offer, |at| Box::new(ReactorFluid { at }));
         });
-        r.block_capability(&FLUIDS, &reactor_access, |_, _, _, _, entity, offer| {
+        r.block_capability_offer(&FLUIDS, &reactor_access, |_, _, _, _, entity, offer| {
             offer_when_present(entity, offer, |at| Box::new(ReactorAccessFluid { at }));
         });
         r.block_energy(&turbine_power, tap_buffer(TURBINE_TAP_CAPACITY));

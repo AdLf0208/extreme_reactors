@@ -5857,3 +5857,97 @@ injector, tick to completion, and assert `ctl` status `fluid … 1000 → 0 mB`,
 `1 blutonium_ingot`, and FE spent `1000`; invert with `SELFTEST=reproc-fluid`. For the computer
 port when its surface exists: place a computer port on a formed reactor, attach a computer
 peripheral, read `/bigreactors status` through it.
+
+## Recut to ee172b7 + the reprocessor's four fluid rows — 0.2.38 (2026-12-24)
+
+The mandatory re-cut to Horizon `ee172b7b26ebc080a62d0914363e5e3c4de68c84` + mixins
+`4b21053b491513f3991272cca1898e39889de06c` (launcher 0.2.123, game 26.4.1) with
+`repin-port.sh bigreactors --bump patch --apply`, then the next workable family: the four
+reprocessor rows that needed the mod's own fluids (`blocked(fluidizer-fluids)` until 0.2.33
+declared the ten world fluids and buckets). All five jar rows are now carried and proven in game.
+
+### Gate (2026-12-24, pin `ee172b7`)
+
+- `python3 var/autopilot/licence-gate.py bigreactors` → exit 0: **MIT rank 0**, dispatchable.
+- `python3 var/autopilot/dispatch-gate.py bigreactors` → exit 0: **OURS on main** (status=ported),
+  so an Update, never an Add. Registry `main` head 0.2.37, no open PR → 0.2.38 unused.
+
+### What landed (0.2.38)
+
+| aspect | before (0.2.37, pin c666da0) | now (0.2.38, pin ee172b7) |
+|---|---|---|
+| pin / SDK | `c666da0…`, 26.3 | `ee172b7…`, mixins `4b21053b…`, launcher 0.2.123, game 26.4.1, `.horizon/sdk/` staged from `ports/_shared/sdk/ee172b7/` |
+| glue | `block_capability` closures, `facing: None` | `block_capability_offer` (11 registrations), `facing` field removed |
+| runtime | `REPROCESSOR_RECIPES` = 1 row (water), 146 runtime / 181 total tests | all five `data/bigreactors/recipe/reprocessor/*.json` rows, `accepts_fluid`/`insert_fluid`/`matching_recipe` accept the mod's fluids, 147 runtime / 182 total tests |
+| e2e harness | `PIN_BIN` c666da0, `RES` 26.3, water row T1–T6 | `PIN_BIN` ee172b7, `RES` 26.4.1, four mod-fluid rows T7–T10 (`SELFTEST=reproc-fluid` inverts T7), T2 standing spot outside the south wall, `click_from` prints the `interact` reply on failure, V3b top-up waits for cooling below 100 C |
+| docs | README/CHANGELOG 0.2.37 | README/CHANGELOG 0.2.38, all five rows, 147 tests |
+
+### Red / green history (hosted, `test/github-actions-bigreactors`)
+
+| run | head | outcome |
+|---|---|---|
+| 51623159060 | TDD red attempt 1 | `fmt --check` diff on the new test block, `EXIT:1` — e2e skipped |
+| 51624351651 | TDD red attempt 2 | unit `180 passed; 2 failed` on the two reprocessor fluid tests, `EXIT:101` — e2e skipped |
+| 51630667232 | after implementation | ladder green (182 passed), e2e failed at T2 (`ctl interact` nonzero), `EXIT:1` |
+| 51666343168 | + T2 standing spot | T7–T10 all passed exactly, e2e failed at V3b top-up plateau (steam cap while still hot), `EXIT:1` |
+| **51670934523** | final bytes, head `662c944` | **green**: fmt `EXIT:0`, clippy `EXIT:0` 0 warnings, unit **182 passed, 0 failed** `EXIT:0`, package built twice byte-identical, `CHECK_EXIT=0`, `FITS_EXIT=0` (`ee172b7 made for`, 26.4.1), default e2e **`PASS` + `EXIT:0`**, inverted SELFTEST **`EXIT:1`**, `SHOT_GATE=PASS`, 9 frames |
+
+### In-game proof (run 51670934523, `--offscreen`)
+
+T7–T10 (`run-51670934523/e2e-human.log`):
+- T7 `bigreactors:cyanite 1000 mB` + `2 blutonium_ingot` → `1 ludicrite_ingot`, 5000 → 4000 FE.
+- T8 `bigreactors:magentite 1000 mB` + `2 ludicrite_ingot` → `1 ridiculite_ingot`, 4000 → 3000 FE.
+- T9 `bigreactors:rossinite 1000 mB` + `2 ridiculite_ingot` → `1 inanite_ingot`, 3000 → 2000 FE.
+- T10 `bigreactors:rossinite 2000 mB` + `16 benitoite_crystal` → `1 insanite_ingot`, 2000 → 1000 FE.
+Each asserted tank drained, waste empty, product x1, progress 0/40 and exactly 1,000 FE spent.
+Every earlier family (A–AE) passed in the same leg; the inverted SELFTEST leg stopped at
+`SELFTEST: expecting the energy core pattern to make one graphite block (selftest, must fail)` +
+`EXIT:1`.
+
+### Coverage (this slice's families)
+
+| family | status |
+|---|---|
+| all five `bigreactors:reprocessor` jar rows | tested — T1–T6 water row, T7–T10 four mod-fluid rows, exact FE/fluid/waste/output |
+| reprocessor 3×7×3 formation, controller, ports, collector | tested — T1–T10 and the 147 runtime tests |
+| fluidizer's four fluid mixing rows | not ported — no fluid-container feed for its two fluid injectors |
+| reactor/energizer computer ports at ee172b7 | `blocked(computer-peripheral-surface)` — no computer/peripheral surface in the `ee172b7` SDK |
+| every earlier carried family | tested — phases A–AE, `PASS` + `EXIT:0` in run 51670934523 |
+
+### Deviations added by this slice
+
+- Corrected the previous notes-tail assertion's fluid: the jar's fluid rows take cyanite,
+  magentite and rossinite fluids (not yellorium); the water row is `cyanite_to_blutonium`.
+- Harness-only fixes for ee172b7: T2's standing spot and the V3b cooling top-up. No behaviour
+  change outside the reprocessor's four rows.
+
+### Ladder and package (0.2.38)
+
+| Step | Result |
+|---|---|
+| unit (hosted, run 51670934523) | **182 passed, 0 failed** (`run-51670934523/unit.log`, `EXIT:0`) |
+| clippy `-D warnings`, fmt (hosted) | `EXIT:0`, 0 warnings; `EXIT:0` (`clippy.log`, `fmt.log`) |
+| package (hosted, twice) | **416,285 B**, SHA-256 `30fd9d67669f82834bde84677ad8b91c501cd971665b92aa1dc49ad02af125e5`, `BUILD_CMP=identical`, deployed to `ports/bigreactors/bigreactors.hmod` |
+| `check` / `fits --build ee172b7…` | `bigreactors 0.2.38 (native-mod, format native-1/ee172b7b26ebc080a62d0914363e5e3c4de68c84/4b21053b491513f3991272cca1898e39889de06c, for 26.4.1)`, `CHECK_EXIT=0` / `ee172b7  made for`, `FITS_EXIT=0` |
+| hosted e2e (run 51670934523, head `662c944`) | `PASS` + `EXIT:0`; inverted SELFTEST `EXIT:1`; `SHOT_GATE=PASS` 9 frames, read-open against the parsed assertions, verdict recorded (`ports/_shared/evidence/bigreactors/visual-verdict-51670934523.txt`), PNGs deleted |
+
+Visual: screenshots read-open 9 frame(s), sha256 3b83864ae2a61c99e6cc678a06f5fcb7c7ba8f35bd3d3c2e0609e735a152fbdf, 6cbb1fbfc450f4a029d4c929de10eb40b4ee81d040760ac9dc76b317dbda5878, 4bc7af59541574d9d07da57fb5b920c86d17e852c047087d8d291afd713245d0, 4a74671e5a48acd72ccef663decaed148a9be4874aef9ebd0b818e3144346c3c, b2a2547aa2db811cafc83d10ca46e8599d6dd835a293e4b173e20c134e1dd079, fa7efee34b250db3424558ac75cb2aee1a60733379904b8e82677fc5dcecdc5d, eb9b10d681a4e84c047b106cd80caddf215ae4952aa8e71dd0645055b338d8d3, bae1a00cbf0fd7c621b4acd1b5521c8e592684f8bff77b163e5a4ba229ea4788, 54538552f5e3c31bc95663a39ca3f718bad39a85defe9a52b1a7f502de9e7518, verdict recorded, PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full); single backend: no other backend tried
+
+CF: not-applicable (slice brief forbids publishing and any registry PR/release; orchestrator owns publication and Cloudflare release validation)
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices (loaded; runtime and glue change)
+
+### Next slice
+
+**The fluidizer's four fluid mixing rows, or the next pin's computer-port re-gate.** The
+reprocessor's five rows are now all carried and proven; the fluidizer's four fluid-mixing rows
+remain not ported because they need two fluid injectors fed by a fluid-container feed. The
+computer ports stay `blocked(computer-peripheral-surface)` at `ee172b7` and are re-checked at the
+next pin. Exact `ctl` assertion for the next workable family when a fluid-container feed exists:
+build a 5×5×5 fluidizer with two fluid injectors, seed 1,000 mB of yellorium and 1,000 mB of
+blutonium into the injectors, tick to completion, and assert `ctl` status
+`fluid bigreactors:verderium 2000 mB`, both injector tanks empty, and exactly `4000 FE` spent;
+invert with `SELFTEST=fluidmix`. For the computer port when its surface exists: place a computer
+port on a formed reactor, attach a computer peripheral, read `/bigreactors status` through it.
